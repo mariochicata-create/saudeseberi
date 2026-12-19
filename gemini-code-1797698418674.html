@@ -1,0 +1,1867 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Painel Operacional — JBS Saúde Ocupacional (Seberi/RS)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js" defer></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+
+  <style>
+    :root {
+      --jbs-navy-dark: #002244;
+      --jbs-navy: #003366;
+      --jbs-sky: #0080C9;
+    }
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: var(--jbs-navy-dark);
+      color: #ffffff;
+      margin: 0;
+      overflow-x: hidden;
+    }
+    @keyframes jbsCallPulse {
+      0% { box-shadow: 0 0 0 0 rgba(0, 128, 201, 0.85), 0 25px 50px -12px rgba(0, 0, 0, 0.45); transform: scale(1); }
+      45% { box-shadow: 0 0 0 24px rgba(0, 128, 201, 0), 0 0 65px 12px rgba(0, 128, 201, 0.55); transform: scale(1.015); }
+      100% { box-shadow: 0 0 0 0 rgba(0, 128, 201, 0), 0 25px 50px -12px rgba(0, 0, 0, 0.45); transform: scale(1); }
+    }
+    .tv-pulse-active {
+      animation: jbsCallPulse 1.3s ease-in-out 3;
+      border-color: var(--jbs-sky) !important;
+    }
+    .tv-subtle-controls { opacity: 0.45; transition: opacity 0.25s ease; }
+    .tv-subtle-controls:hover, .tv-subtle-controls:focus-within { opacity: 1; }
+    .gest-bar-fill { background: linear-gradient(90deg, #003366, #0080C9); transition: width 0.3s ease; }
+    .gest-subview { display: none; }
+    .gest-subview.active { display: block; }
+    .badge-ativa { background: #dcfce7; color: #166534; }
+    .badge-afastada { background: #fef3c7; color: #92400e; }
+    .badge-licenca { background: #dbeafe; color: #1e40af; }
+    .alert-item { border-left: 4px solid #b45309; background: #fffbeb; color: #1f2937; }
+    .alert-item.crit { border-left-color: #b91c1c; background: #fef2f2; }
+    .alert-item.ok { border-left-color: #15803d; background: #ecfdf5; }
+  </style>
+</head>
+<body class="min-h-screen antialiased selection:bg-[#0080C9] selection:text-white">
+
+  <!-- Toast container -->
+  <div id="toast-container" class="fixed bottom-4 right-4 z-[95] flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- Doctor PIN Modal -->
+  <div id="pin-modal" class="hidden fixed inset-0 z-[105] bg-[#00152b]/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <form id="pin-form" class="bg-white text-[#002244] border border-slate-200 rounded-2xl max-w-sm w-full p-6 shadow-2xl space-y-4">
+      <div>
+        <h3 class="text-lg font-black text-[#003366]">Acesso Restrito — MÉDICO</h3>
+        <p class="text-xs text-slate-500 mt-1">Digite a senha do consultório para abrir a chamada, prontuário e investigação de nexo.</p>
+      </div>
+      <div>
+        <label for="pin-input" class="block text-[11px] font-bold text-slate-600 uppercase mb-1">Senha</label>
+        <input id="pin-input" type="password" autocomplete="current-password" required placeholder="••••••••" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border-2 border-slate-300 text-sm text-[#002244] focus:outline-none focus:border-[#0080C9]" />
+        <p id="pin-error" class="hidden text-xs font-bold text-rose-600 mt-1.5">Senha incorreta. Tente novamente.</p>
+      </div>
+      <div class="flex justify-end gap-2 pt-1">
+        <button type="button" id="pin-cancel-btn" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-sm cursor-pointer">Cancelar</button>
+        <button type="submit" class="px-5 py-2 rounded-xl bg-[#003366] hover:bg-[#002244] text-white font-bold text-sm cursor-pointer">Entrar</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Confirmation Modal -->
+  <div id="confirm-modal" class="hidden fixed inset-0 z-[100] bg-[#00152b]/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white text-[#002244] border border-slate-200 rounded-2xl max-w-md w-full p-6 shadow-2xl">
+      <h3 id="confirm-title" class="text-lg font-extrabold text-[#003366] mb-2">Confirmar ação</h3>
+      <p id="confirm-message" class="text-slate-600 text-sm mb-6">Tem certeza?</p>
+      <div class="flex justify-end gap-3">
+        <button type="button" id="confirm-cancel-btn" class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-sm cursor-pointer">Cancelar</button>
+        <button type="button" id="confirm-ok-btn" class="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-sm cursor-pointer">Confirmar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Excel Sheet Selector Modal -->
+  <div id="sheet-modal" class="hidden fixed inset-0 z-[85] bg-[#00152b]/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white text-[#002244] border border-slate-200 rounded-3xl max-w-lg w-full p-6 shadow-2xl flex flex-col max-h-[85vh]">
+      <div class="flex items-start justify-between gap-3 mb-4">
+        <div>
+          <h3 class="text-lg font-extrabold text-[#003366]">Selecionar Aba do Dia</h3>
+          <p id="sheet-modal-filename" class="text-xs text-slate-500 font-medium mt-0.5 truncate max-w-[340px]">agenda.xlsx</p>
+        </div>
+        <button type="button" id="sheet-modal-close" class="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 cursor-pointer">✕</button>
+      </div>
+      <input id="sheet-search-input" type="text" placeholder="Filtrar aba..." class="mb-3 w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-300 text-sm text-[#002244]" />
+      <div id="sheet-list" class="flex-1 overflow-y-auto space-y-1.5 pr-1 max-h-64 mb-4 border border-slate-100 rounded-2xl p-2 bg-slate-50/70"></div>
+      <div class="flex justify-end pt-3 border-t border-slate-100">
+        <button type="button" id="sheet-cancel-btn" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs cursor-pointer">Cancelar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Gestante Cadastro / Edição -->
+  <div id="gest-modal" class="hidden fixed inset-0 z-[88] bg-[#00152b]/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white text-[#002244] rounded-3xl w-full max-w-2xl max-h-[92vh] overflow-y-auto p-6 shadow-2xl border border-slate-200">
+      <div class="flex items-center justify-between mb-4">
+        <h2 id="gest-modal-title" class="text-lg font-black text-[#003366]">Nova Gestante</h2>
+        <button type="button" id="gest-modal-close-x" class="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 cursor-pointer">✕</button>
+      </div>
+      <form id="gestante-form" class="space-y-4">
+        <input type="hidden" id="gf-id" />
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          <div>
+            <label for="gf-matricula" class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Matrícula</label>
+            <input type="text" id="gf-matricula" placeholder="Ex: 10452" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-300 text-sm text-[#002244] focus:outline-none focus:border-[#0080C9]" />
+          </div>
+          <div>
+            <label for="gf-nome" class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Nome Completo *</label>
+            <input type="text" id="gf-nome" required placeholder="Nome da colaboradora" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-300 text-sm text-[#002244] focus:outline-none focus:border-[#0080C9]" />
+          </div>
+          <div>
+            <label for="gf-origem" class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Setor de Origem</label>
+            <input type="text" id="gf-origem" placeholder="Ex: Abate / Desossa / Embalagem" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-300 text-sm text-[#002244] focus:outline-none focus:border-[#0080C9]" />
+          </div>
+          <div>
+            <label for="gf-setor" class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Setor de Remanejamento *</label>
+            <select id="gf-setor" required class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-300 text-sm text-[#002244] focus:outline-none focus:border-[#0080C9]">
+              <option value="Lavanderia">Lavanderia</option>
+              <option value="Restaurante">Restaurante</option>
+              <option value="ADM">ADM</option>
+              <option value="Qualidade ADM">Qualidade ADM</option>
+              <option value="Agro">Agro</option>
+              <option value="Segurança / Line / ADM Agro">Segurança / Line / ADM Agro</option>
+              <option value="Outro">Outro</option>
+            </select>
+          </div>
+          <div>
+            <label for="gf-dum" class="block text-[11px] font-bold text-slate-500 uppercase mb-1">DUM (Última Menstruação)</label>
+            <input type="date" id="gf-dum" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-300 text-sm text-[#002244] focus:outline-none focus:border-[#0080C9]" />
+          </div>
+          <div>
+            <label for="gf-dpp" class="block text-[11px] font-bold text-slate-500 uppercase mb-1">DPP (Data Provável do Parto)</label>
+            <input type="date" id="gf-dpp" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-300 text-sm text-[#002244] focus:outline-none focus:border-[#0080C9]" />
+          </div>
+          <div>
+            <label for="gf-status" class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Status</label>
+            <select id="gf-status" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-300 text-sm text-[#002244] focus:outline-none focus:border-[#0080C9]">
+              <option value="Ativa">Ativa</option>
+              <option value="Afastada">Afastada</option>
+              <option value="Licença Maternidade">Licença Maternidade</option>
+            </select>
+          </div>
+          <div>
+            <label for="gf-aso" class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Data do Último ASO</label>
+            <input type="date" id="gf-aso" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-300 text-sm text-[#002244] focus:outline-none focus:border-[#0080C9]" />
+          </div>
+          <div class="sm:col-span-2">
+            <label for="gf-obs" class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Observações / Restrições Ergonômicas</label>
+            <textarea id="gf-obs" rows="3" placeholder="Ex: Evitar esforço físico, pausa a cada 2h, uso de assento..." class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-300 text-sm text-[#002244] focus:outline-none focus:border-[#0080C9]"></textarea>
+          </div>
+        </div>
+        <div class="flex justify-end gap-2 pt-4 border-t border-slate-200">
+          <button type="button" id="gest-modal-cancel" class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-bold cursor-pointer">Cancelar</button>
+          <button type="submit" class="px-5 py-2.5 rounded-xl bg-[#003366] hover:bg-[#002244] text-white text-sm font-extrabold cursor-pointer">Salvar Registro</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       VIEW 1: HOME
+       ========================================================= -->
+  <main id="view-home" class="min-h-screen flex items-center justify-center p-4 sm:p-6 bg-gradient-to-br from-[#001a33] via-[#002244] to-[#003366]">
+    <div class="w-full max-w-6xl bg-white text-[#002244] rounded-[2rem] shadow-2xl overflow-hidden border border-white/20">
+      <div class="bg-[#003366] text-white px-6 sm:px-10 py-6 border-b-4 border-[#0080C9] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div class="flex items-center gap-4">
+          <div class="jbs-logo-slot bg-white rounded-xl px-4 py-2 shadow-md flex items-center justify-center min-w-[84px] h-[52px]">
+            <span class="jbs-logo-text font-black text-3xl tracking-tight text-[#003366]">JBS</span>
+            <img class="jbs-logo-img hidden max-h-10 w-auto object-contain" alt="Logo JBS" />
+          </div>
+          <div>
+            <h1 class="text-xl sm:text-2xl font-black tracking-tight text-white">Saúde Ocupacional</h1>
+            <p class="text-sky-200 text-xs sm:text-sm font-medium">Seberi/RS</p>
+          </div>
+        </div>
+        <span id="home-sync-badge" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-400/20 text-amber-100 border border-amber-300/40">
+          <span id="home-sync-dot" class="w-2 h-2 rounded-full bg-amber-300"></span>
+          <span id="home-sync-text">Local</span>
+        </span>
+      </div>
+
+      <div class="p-6 sm:p-10">
+        <div class="mb-7 bg-slate-50 border border-slate-200 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div class="flex-1">
+            <label for="channel-input" class="block text-sm font-bold text-[#003366] mb-1.5">Canal</label>
+            <input id="channel-input" type="text" value="AMBULATORIO01" class="w-full uppercase tracking-widest font-mono text-lg font-bold px-4 py-2.5 rounded-xl bg-white border-2 border-slate-300 text-[#002244] focus:outline-none focus:border-[#0080C9]" />
+          </div>
+          <button type="button" id="btn-seed-demo" class="px-4 py-3 rounded-xl bg-slate-200 hover:bg-slate-300 text-[#003366] text-xs font-extrabold cursor-pointer shrink-0">
+            Carregar dados de teste
+          </button>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <button type="button" id="btn-enter-control" class="flex items-center justify-center gap-2 text-center px-5 py-7 rounded-2xl bg-[#003366] hover:bg-[#00264d] text-white border-2 border-[#003366] hover:border-[#0080C9] transition shadow-lg cursor-pointer">
+            <span class="text-lg font-black tracking-wide">🔒 MÉDICO</span>
+          </button>
+
+          <button type="button" id="btn-enter-nursing" class="flex items-center justify-center text-center px-5 py-7 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white border-2 border-emerald-600 transition shadow-lg cursor-pointer">
+            <span class="text-lg font-black tracking-wide">ENFERMAGEM</span>
+          </button>
+
+          <button type="button" id="btn-enter-ergo" class="flex items-center justify-center text-center px-5 py-7 rounded-2xl bg-sky-700 hover:bg-sky-800 text-white border-2 border-sky-700 transition shadow-lg cursor-pointer">
+            <span class="text-lg font-black tracking-wide">ERGONOMIA</span>
+          </button>
+
+          <button type="button" id="btn-enter-rh" class="flex items-center justify-center text-center px-5 py-7 rounded-2xl bg-amber-500 hover:bg-amber-600 text-white border-2 border-amber-500 transition shadow-lg cursor-pointer">
+            <span class="text-lg font-black tracking-wide">RH - ADMISSIONAIS</span>
+          </button>
+
+          <button type="button" id="btn-enter-gestantes" class="flex items-center justify-center text-center px-5 py-7 rounded-2xl bg-teal-700 hover:bg-teal-800 text-white border-2 border-teal-700 transition shadow-lg cursor-pointer">
+            <span class="text-lg font-black tracking-wide">GESTANTES</span>
+          </button>
+
+          <button type="button" id="btn-enter-tv" class="flex items-center justify-center text-center px-5 py-7 rounded-2xl bg-[#f0f8ff] hover:bg-[#e1f1ff] text-[#003366] border-2 border-[#0080C9]/40 transition shadow-md cursor-pointer">
+            <span class="text-lg font-black tracking-wide">TV RECEPÇÃO</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- =========================================================
+       VIEW 2: MÉDICO
+       ========================================================= -->
+  <section id="view-control" class="hidden min-h-screen flex flex-col bg-slate-100 text-[#002244]">
+    <header class="sticky top-0 z-30 bg-[#003366] text-white border-b-4 border-[#0080C9] shadow-md px-4 sm:px-6 py-3">
+      <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <button type="button" id="btn-control-back" class="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold cursor-pointer">← Início</button>
+          <div class="jbs-logo-slot bg-white rounded-lg px-2.5 py-1 flex items-center justify-center min-w-[64px] h-[38px]">
+            <span class="jbs-logo-text font-black text-lg text-[#003366]">JBS</span>
+            <img class="jbs-logo-img hidden max-h-7 w-auto object-contain" alt="Logo JBS" />
+          </div>
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="font-extrabold text-white text-base sm:text-lg leading-none">MÉDICO</span>
+              <span id="control-sync-badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-400/20 text-amber-200 border border-amber-300/40">Local</span>
+            </div>
+            <div class="text-xs text-sky-200 mt-0.5">Canal: <span id="control-channel-label" class="font-mono font-bold text-white">AMBULATORIO01</span></div>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="flex items-center gap-2 bg-[#002244] border border-white/20 rounded-xl px-3 py-1.5">
+            <label for="room-name-input" class="text-xs text-sky-200 hidden sm:inline">Sala:</label>
+            <input id="room-name-input" type="text" value="CONSULTÓRIO MÉDICO" class="bg-transparent text-xs sm:text-sm font-extrabold text-white uppercase focus:outline-none w-44 sm:w-52" />
+          </div>
+          <label for="logo-upload-input" class="cursor-pointer px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white text-xs font-semibold">Logo PNG</label>
+          <input id="logo-upload-input" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" class="hidden" />
+          <button type="button" id="btn-toggle-notify-sound" class="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white text-xs font-semibold cursor-pointer">
+            <span id="notify-sound-text">Alerta Liberação: ON</span>
+          </button>
+          <button type="button" id="btn-lock-doctor" class="px-3 py-2 rounded-xl bg-rose-600/80 hover:bg-rose-600 text-white text-xs font-bold cursor-pointer">Bloquear</button>
+          <button type="button" id="btn-open-tv-tab" class="px-3 py-2 rounded-xl bg-[#0080C9] hover:bg-[#006da8] text-white text-xs font-bold cursor-pointer">Abrir TV</button>
+        </div>
+      </div>
+    </header>
+
+    <div class="bg-white border-b border-slate-200 px-4 sm:px-6">
+      <div class="max-w-7xl mx-auto flex flex-wrap gap-2 py-2.5" id="control-module-tabs">
+        <button type="button" data-module="chamada" class="mod-tab px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold bg-[#003366] text-white cursor-pointer">Chamada & Fila</button>
+        <button type="button" data-module="rh" class="mod-tab px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 text-slate-700 hover:bg-amber-50 hover:text-amber-800 cursor-pointer">RH - ADMISSIONAIS</button>
+        <button type="button" data-module="remanejamentos" class="mod-tab px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 text-slate-700 hover:bg-sky-50 hover:text-[#0080C9] cursor-pointer">Remanejamentos</button>
+        <button type="button" data-module="nexo" class="mod-tab px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 text-slate-700 hover:bg-indigo-50 hover:text-indigo-800 cursor-pointer">Investigação de Nexo</button>
+      </div>
+    </div>
+
+    <!-- Top Dark-Green Notification Banner -->
+    <div id="released-alert-banner" class="hidden bg-emerald-950 text-white border-b-2 border-emerald-400 shadow-sm px-4 sm:px-6 py-2.5">
+      <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shrink-0"></span>
+          <span class="text-xs sm:text-sm font-black tracking-wide uppercase">HÁ COLABORADORES LIBERADOS PARA ATENDIMENTO</span>
+          <span id="released-alert-count" class="px-2.5 py-0.5 rounded-full text-xs font-black bg-emerald-800 text-white border border-emerald-400/70">0</span>
+        </div>
+        <button type="button" id="btn-banner-call-next" class="px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-emerald-950 text-xs font-black uppercase tracking-wide cursor-pointer transition">
+          Chamar próximo
+        </button>
+      </div>
+    </div>
+
+    <!-- MODULE: CHAMADA & FILA -->
+    <div id="module-chamada" class="max-w-7xl w-full mx-auto p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 flex-1">
+      <div class="lg:col-span-5 flex flex-col gap-6">
+        <div class="bg-white border border-slate-200 rounded-3xl p-6 shadow-sm">
+          <div class="flex items-center justify-between mb-3">
+            <span class="text-xs font-extrabold uppercase tracking-wider text-[#0080C9]">Em chamada na TV</span>
+            <span id="current-call-time" class="text-xs font-mono font-bold text-slate-400">--:--</span>
+          </div>
+
+          <div class="bg-[#002244] text-white rounded-2xl p-5 mb-4 min-h-[115px] flex flex-col justify-center border-l-4 border-[#0080C9]">
+            <p id="current-patient-name" class="text-2xl sm:text-3xl font-black leading-tight break-words text-white/60">Nenhum paciente</p>
+            <p id="current-patient-room" class="text-xs font-bold text-sky-300 uppercase tracking-widest mt-2">CONSULTÓRIO MÉDICO</p>
+          </div>
+
+          <div class="mb-4 bg-amber-50/80 border border-amber-200 rounded-2xl p-3.5">
+            <div class="flex items-center justify-between gap-2">
+              <button type="button" id="btn-toggle-admissional" class="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-black uppercase tracking-wide cursor-pointer">
+                Exame Admissional
+              </button>
+              <span id="admissional-feedback" class="text-xs font-bold text-amber-800"></span>
+            </div>
+            <div id="admissional-choices" class="hidden mt-3 flex items-center gap-5 pt-2.5 border-t border-amber-200/80">
+              <label class="inline-flex items-center gap-2 text-sm font-black text-emerald-800 cursor-pointer">
+                <input type="radio" name="admissional-status" value="APTO" class="w-4 h-4 accent-emerald-600" />
+                APTO
+              </label>
+              <label class="inline-flex items-center gap-2 text-sm font-black text-rose-800 cursor-pointer">
+                <input type="radio" name="admissional-status" value="INAPTO" class="w-4 h-4 accent-rose-600" />
+                INAPTO
+              </label>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 gap-3">
+            <button type="button" id="btn-call-next" class="w-full py-4 px-5 rounded-2xl bg-[#0080C9] hover:bg-[#006da8] text-white font-black text-lg shadow-lg cursor-pointer">Chamar Próximo</button>
+            <div class="grid grid-cols-2 gap-3">
+              <button type="button" id="btn-recall" class="py-3 px-4 rounded-xl bg-[#003366] hover:bg-[#002244] text-white font-bold text-sm cursor-pointer">Chamar Novamente</button>
+              <button type="button" id="btn-clear-tv" class="py-3 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-[#003366] font-bold text-sm cursor-pointer">Limpar Tela TV</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="bg-white border border-slate-200 rounded-3xl p-6 shadow-sm">
+          <h2 class="text-base font-extrabold text-[#003366] mb-4">Importar Agenda do Dia</h2>
+          <form id="form-manual-add" class="flex gap-2 mb-4">
+            <input id="manual-time" type="text" placeholder="08:00" class="w-20 px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-300 text-sm text-[#002244] font-mono" />
+            <input id="manual-name" type="text" placeholder="Encaixe / Nome do colaborador" class="flex-1 px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-300 text-sm text-[#002244]" />
+            <button type="submit" class="px-4 py-2.5 rounded-xl bg-[#003366] hover:bg-[#002244] text-white font-bold text-sm cursor-pointer">Adicionar</button>
+          </form>
+          <label for="file-import" class="mb-4 flex items-center justify-center gap-2 w-full py-3 px-4 rounded-xl border-2 border-dashed border-[#0080C9]/50 hover:border-[#0080C9] bg-[#f0f8ff] text-[#003366] text-sm font-bold cursor-pointer">
+            Carregar planilha .xlsx, .xls ou .csv
+          </label>
+          <input id="file-import" type="file" accept=".xlsx,.xls,.csv,.txt" class="hidden" />
+          <textarea id="paste-area" rows="3" placeholder="08:00 - João da Silva&#10;08:20 - Maria Oliveira" class="w-full p-3 rounded-xl bg-slate-50 border border-slate-300 text-sm text-[#002244]"></textarea>
+          <button type="button" id="btn-parse-paste" class="mt-2 w-full py-2.5 rounded-xl bg-[#0080C9]/10 hover:bg-[#0080C9]/20 border border-[#0080C9]/30 text-[#003366] font-bold text-sm cursor-pointer">Importar Texto</button>
+        </div>
+      </div>
+
+      <div class="lg:col-span-7 flex flex-col">
+        <div class="bg-white border border-slate-200 rounded-3xl p-6 shadow-sm flex flex-col flex-1">
+          <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+            <div>
+              <h2 class="text-lg font-extrabold text-[#003366]">Fila do Dia</h2>
+              <p id="queue-stats" class="text-xs font-semibold text-slate-500">0 liberados • 0 pendentes • 0 chamados</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <input id="search-queue" type="text" placeholder="Buscar nome ou hora..." class="w-40 sm:w-48 px-3 py-2 rounded-xl bg-slate-50 border border-slate-300 text-sm text-[#002244]" />
+              <button type="button" id="btn-clear-queue" class="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-bold cursor-pointer">Limpar Fila</button>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap gap-2 mb-4 pb-3 border-b border-slate-100" id="queue-filters">
+            <button type="button" data-filter="all" class="filter-btn px-3 py-1.5 rounded-full text-xs font-bold bg-[#003366] text-white cursor-pointer">Todos</button>
+            <button type="button" data-filter="liberado" class="filter-btn px-3 py-1.5 rounded-full text-xs font-bold bg-slate-100 text-slate-600 cursor-pointer">Liberados</button>
+            <button type="button" data-filter="pendente" class="filter-btn px-3 py-1.5 rounded-full text-xs font-bold bg-slate-100 text-slate-600 cursor-pointer">Pendentes</button>
+            <button type="button" data-filter="chamado" class="filter-btn px-3 py-1.5 rounded-full text-xs font-bold bg-slate-100 text-slate-600 cursor-pointer">Chamados</button>
+          </div>
+          <div id="queue-list" class="flex-1 overflow-y-auto space-y-2.5 max-h-[600px] pr-1"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- MODULE: RH - ADMISSIONAIS -->
+    <div id="module-rh" class="hidden max-w-7xl w-full mx-auto p-4 sm:p-6 flex-1">
+      <div class="bg-white border border-slate-200 rounded-3xl p-6 shadow-sm">
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <div>
+            <h2 class="text-xl font-black text-[#003366]">RH - ADMISSIONAIS</h2>
+            <p class="text-xs text-slate-500">Alimentado pela chamada na TV (APTO/INAPTO) ou registro manual.</p>
+          </div>
+          <button type="button" id="btn-export-rh-csv" class="px-4 py-2 rounded-xl bg-[#003366] text-white text-xs font-bold cursor-pointer">Exportar CSV</button>
+        </div>
+
+        <form id="form-rh-add" class="grid grid-cols-1 sm:grid-cols-12 gap-3 mb-5 bg-slate-50 border border-slate-200 rounded-2xl p-4">
+          <div class="sm:col-span-3">
+            <label for="rh-date-input" class="block text-[11px] font-bold text-slate-600 uppercase mb-1">Data</label>
+            <input id="rh-date-input" type="date" required class="w-full px-3 py-2.5 rounded-xl bg-white border border-slate-300 text-sm text-[#002244]" />
+          </div>
+          <div class="sm:col-span-5">
+            <label for="rh-name-input" class="block text-[11px] font-bold text-slate-600 uppercase mb-1">Candidato</label>
+            <input id="rh-name-input" type="text" required placeholder="Nome completo" class="w-full px-3 py-2.5 rounded-xl bg-white border border-slate-300 text-sm text-[#002244]" />
+          </div>
+          <div class="sm:col-span-2">
+            <label for="rh-status-input" class="block text-[11px] font-bold text-slate-600 uppercase mb-1">Status</label>
+            <select id="rh-status-input" class="w-full px-3 py-2.5 rounded-xl bg-white border border-slate-300 text-sm font-bold text-[#002244]">
+              <option value="APTO">APTO</option>
+              <option value="INAPTO">INAPTO</option>
+            </select>
+          </div>
+          <div class="sm:col-span-2 flex items-end">
+            <button type="submit" class="w-full py-2.5 px-4 rounded-xl bg-[#0080C9] text-white text-sm font-extrabold cursor-pointer">Registrar</button>
+          </div>
+        </form>
+
+        <div class="flex flex-wrap items-center gap-3 mb-4">
+          <input id="rh-filter-date" type="date" class="px-3 py-2 rounded-xl bg-slate-50 border border-slate-300 text-sm text-[#002244]" />
+          <button type="button" id="btn-rh-clear-date" class="px-3 py-2 rounded-xl bg-slate-100 text-xs font-bold text-slate-700 cursor-pointer">Todas as datas</button>
+          <select id="rh-filter-status" class="px-3 py-2 rounded-xl bg-slate-50 border border-slate-300 text-sm font-bold text-[#002244]">
+            <option value="ALL">Todos</option>
+            <option value="APTO">APTO</option>
+            <option value="INAPTO">INAPTO</option>
+          </select>
+          <input id="rh-search" type="text" placeholder="Buscar candidato..." class="flex-1 min-w-[180px] px-3 py-2 rounded-xl bg-slate-50 border border-slate-300 text-sm text-[#002244]" />
+        </div>
+        <div id="rh-control-list" class="space-y-2"></div>
+      </div>
+    </div>
+
+    <!-- MODULE: REMANEJAMENTOS -->
+    <div id="module-remanejamentos" class="hidden max-w-7xl w-full mx-auto p-4 sm:p-6 flex-1">
+      <div class="bg-white border border-slate-200 rounded-3xl p-6 shadow-sm">
+        <h2 class="text-xl font-black text-[#003366] mb-4">Módulo Remanejamentos</h2>
+        <form id="form-remanej-add" class="grid grid-cols-1 md:grid-cols-12 gap-3 mb-5 bg-slate-50 border border-slate-200 rounded-2xl p-4">
+          <div class="md:col-span-4">
+            <label for="rem-name" class="block text-[11px] font-bold text-slate-600 uppercase mb-1">Funcionário</label>
+            <input id="rem-name" type="text" required class="w-full px-3 py-2.5 rounded-xl bg-white border border-slate-300 text-sm text-[#002244]" />
+          </div>
+          <div class="md:col-span-5">
+            <label for="rem-reason" class="block text-[11px] font-bold text-slate-600 uppercase mb-1">Motivo</label>
+            <input id="rem-reason" type="text" required class="w-full px-3 py-2.5 rounded-xl bg-white border border-slate-300 text-sm text-[#002244]" />
+          </div>
+          <div class="md:col-span-3">
+            <label for="rem-deadline" class="block text-[11px] font-bold text-slate-600 uppercase mb-1">Prazo de Alta</label>
+            <input id="rem-deadline" type="date" required class="w-full px-3 py-2.5 rounded-xl bg-white border border-slate-300 text-sm text-[#002244]" />
+          </div>
+          <div class="md:col-span-6">
+            <label for="rem-doc-note" class="block text-[11px] font-bold text-[#003366] uppercase mb-1">Anotação do Médico</label>
+            <textarea id="rem-doc-note" rows="2" class="w-full px-3 py-2 rounded-xl bg-white border border-slate-300 text-sm text-[#002244]"></textarea>
+          </div>
+          <div class="md:col-span-6">
+            <label for="rem-ergo-note" class="block text-[11px] font-bold text-[#0080C9] uppercase mb-1">Anotação da Ergonomista</label>
+            <textarea id="rem-ergo-note" rows="2" class="w-full px-3 py-2 rounded-xl bg-white border border-slate-300 text-sm text-[#002244]"></textarea>
+          </div>
+          <div class="md:col-span-12 flex justify-end">
+            <button type="submit" class="px-6 py-2.5 rounded-xl bg-[#003366] text-white text-sm font-extrabold cursor-pointer">Salvar Remanejamento</button>
+          </div>
+        </form>
+        <div class="flex flex-wrap items-center gap-3 mb-4">
+          <select id="rem-filter-status" class="px-3 py-2 rounded-xl bg-slate-50 border border-slate-300 text-sm font-bold text-[#002244]">
+            <option value="ALL">Todos</option>
+            <option value="ATIVO">Ativos</option>
+            <option value="ALTA">Alta concluída</option>
+          </select>
+          <input id="rem-search" type="text" placeholder="Buscar..." class="flex-1 min-w-[200px] px-3 py-2 rounded-xl bg-slate-50 border border-slate-300 text-sm text-[#002244]" />
+        </div>
+        <div id="remanej-list" class="space-y-3"></div>
+      </div>
+    </div>
+
+    <!-- MODULE: INVESTIGAÇÃO DE NEXO -->
+    <div id="module-nexo" class="hidden max-w-7xl w-full mx-auto p-4 sm:p-6 flex-1 space-y-5">
+      <div class="bg-white border border-slate-200 rounded-3xl p-6 shadow-sm">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <div>
+            <h2 class="text-xl font-black text-[#003366]">Investigação de Nexo Causal</h2>
+            <p class="text-xs text-slate-500">Responda ao checklist técnico e gere automaticamente um parecer curto (até 8 linhas) para prontuário.</p>
+          </div>
+          <button type="button" id="btn-nexo-reset" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer">Limpar formulário</button>
+        </div>
+
+        <form id="form-nexo-add" class="space-y-4 bg-slate-50 border border-slate-200 rounded-2xl p-4 sm:p-5">
+          <div class="grid grid-cols-1 sm:grid-cols-12 gap-3">
+            <div class="sm:col-span-5">
+              <label for="nexo-name" class="block text-[11px] font-bold text-slate-600 uppercase mb-1">Nome do Colaborador *</label>
+              <input id="nexo-name" type="text" required placeholder="Nome completo" class="w-full px-3 py-2.5 rounded-xl bg-white border border-slate-300 text-sm text-[#002244]" />
+            </div>
+            <div class="sm:col-span-2">
+              <label for="nexo-matricula" class="block text-[11px] font-bold text-slate-600 uppercase mb-1">Matrícula *</label>
+              <input id="nexo-matricula" type="text" required placeholder="Ex: 10452" class="w-full px-3 py-2.5 rounded-xl bg-white border border-slate-300 text-sm font-mono text-[#002244]" />
+            </div>
+            <div class="sm:col-span-3">
+              <label for="nexo-cid" class="block text-[11px] font-bold text-slate-600 uppercase mb-1">CID-10 *</label>
+              <input id="nexo-cid" type="text" required placeholder="Ex: M75.1" class="w-full px-3 py-2.5 rounded-xl bg-white border border-slate-300 text-sm font-mono uppercase text-[#002244]" />
+            </div>
+            <div class="sm:col-span-2">
+              <label for="nexo-date" class="block text-[11px] font-bold text-slate-600 uppercase mb-1">Data</label>
+              <input id="nexo-date" type="date" required class="w-full px-3 py-2.5 rounded-xl bg-white border border-slate-300 text-sm text-[#002244]" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 pt-2 border-t border-slate-200">
+            <div class="bg-white border border-slate-200 rounded-xl p-3 space-y-2">
+              <label for="nq-previa" class="block text-xs font-bold text-[#003366]">1. Doença prévia à admissão?</label>
+              <select id="nq-previa" class="w-full px-2.5 py-2 rounded-lg bg-slate-50 border border-slate-300 text-xs font-bold text-[#002244]">
+                <option value="nao">Não</option>
+                <option value="sim">Sim</option>
+                <option value="na">Não se aplica / Sem dados</option>
+              </select>
+              <input id="nq-previa-desc" type="text" placeholder="Descrever (ex: uso prévio de medicação)" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs text-[#002244]" />
+            </div>
+
+            <div class="bg-white border border-slate-200 rounded-xl p-3 space-y-2">
+              <label for="nq-degenerativa" class="block text-xs font-bold text-[#003366]">2. É doença degenerativa?</label>
+              <select id="nq-degenerativa" class="w-full px-2.5 py-2 rounded-lg bg-slate-50 border border-slate-300 text-xs font-bold text-[#002244]">
+                <option value="nao">Não</option>
+                <option value="sim">Sim</option>
+                <option value="na">Não se aplica</option>
+              </select>
+              <input id="nq-degenerativa-desc" type="text" placeholder="Descrever (ex: desgaste osteoarticular)" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs text-[#002244]" />
+            </div>
+
+            <div class="bg-white border border-slate-200 rounded-xl p-3 space-y-2">
+              <label for="nq-etaria" class="block text-xs font-bold text-[#003366]">3. Condição inerente à faixa etária?</label>
+              <select id="nq-etaria" class="w-full px-2.5 py-2 rounded-lg bg-slate-50 border border-slate-300 text-xs font-bold text-[#002244]">
+                <option value="nao">Não</option>
+                <option value="sim">Sim</option>
+                <option value="na">Não se aplica</option>
+              </select>
+              <p class="text-[10px] text-slate-400 leading-tight">Se "Sim" em 2 ou 3, cita automaticamente o art. 20, § 1º da Lei 8.213/1991.</p>
+            </div>
+
+            <div class="bg-white border border-slate-200 rounded-xl p-3 space-y-2">
+              <label for="nq-ergo-ok" class="block text-xs font-bold text-[#003366]">4. Ergonomia: posto NÃO necessita alterações?</label>
+              <select id="nq-ergo-ok" class="w-full px-2.5 py-2 rounded-lg bg-slate-50 border border-slate-300 text-xs font-bold text-[#002244]">
+                <option value="sim">Sim (adequado / sem correções)</option>
+                <option value="nao">Não (apontou risco / adequações)</option>
+                <option value="na">Não avaliado ainda</option>
+              </select>
+            </div>
+
+            <div class="bg-white border border-slate-200 rounded-xl p-3 space-y-2">
+              <label for="nq-historico" class="block text-xs font-bold text-[#003366]">5. Histórico laboral prévio desfavorável?</label>
+              <select id="nq-historico" class="w-full px-2.5 py-2 rounded-lg bg-slate-50 border border-slate-300 text-xs font-bold text-[#002244]">
+                <option value="nao">Não</option>
+                <option value="sim">Sim</option>
+                <option value="na">Não informado</option>
+              </select>
+              <input id="nq-historico-desc" type="text" placeholder="Descrever (ex: 13 anos em serviços domésticos)" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs text-[#002244]" />
+            </div>
+
+            <div class="bg-white border border-slate-200 rounded-xl p-3 space-y-2">
+              <label for="nq-obs" class="block text-xs font-bold text-[#003366]">6. Detalhe breve (opcional)</label>
+              <input id="nq-obs" type="text" placeholder="Ex: tempo de empresa, laudo de ENMG..." class="w-full px-2.5 py-2 rounded-lg bg-slate-50 border border-slate-300 text-xs text-[#002244]" />
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-3 pt-2">
+            <button type="button" id="btn-nexo-gerar" class="px-5 py-2.5 rounded-xl bg-[#0080C9] hover:bg-[#006da8] text-white text-sm font-extrabold cursor-pointer">
+              Gerar Parecer (Prontuário)
+            </button>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" id="btn-nexo-copiar" class="px-4 py-2.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-[#003366] text-xs font-extrabold cursor-pointer">
+                Copiar Parecer
+              </button>
+              <button type="submit" class="px-5 py-2.5 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-sm font-extrabold cursor-pointer">
+                Salvar Caso
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <label for="nexo-parecer-out" class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Parecer gerado (máx. 8 linhas — editável antes de copiar/salvar)</label>
+              <span id="nexo-conclusao-badge" class="text-[11px] font-black px-2.5 py-0.5 rounded-full bg-slate-200 text-slate-700">Aguardando geração</span>
+            </div>
+            <textarea id="nexo-parecer-out" rows="6" placeholder="Clique em 'Gerar Parecer (Prontuário)' para montar o texto automaticamente..." class="w-full p-3.5 rounded-xl bg-white border-2 border-indigo-200 text-sm leading-relaxed text-[#002244] focus:outline-none focus:border-indigo-500"></textarea>
+          </div>
+        </form>
+
+        <div class="mt-6">
+          <div class="flex flex-wrap items-center gap-3 mb-4">
+            <h3 class="text-sm font-black uppercase tracking-wider text-[#003366] mr-auto">Casos Salvos</h3>
+            <select id="nexo-filter-status" class="px-3 py-2 rounded-xl bg-slate-50 border border-slate-300 text-sm font-bold text-[#002244]">
+              <option value="ALL">Todos</option>
+              <option value="EM_INVESTIGACAO">Em investigação</option>
+              <option value="SEM_NEXO">Sem nexo</option>
+              <option value="NEXO_CONCAUSA">Nexo / Concausa</option>
+              <option value="CONCLUIDO">Concluído</option>
+            </select>
+            <input id="nexo-search" type="text" placeholder="Buscar nome, matrícula ou CID..." class="w-56 sm:w-64 px-3 py-2 rounded-xl bg-slate-50 border border-slate-300 text-sm text-[#002244]" />
+          </div>
+          <div id="nexo-list" class="space-y-3"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- =========================================================
+       VIEW 3: ENFERMAGEM
+       ========================================================= -->
+  <section id="view-nursing" class="hidden min-h-screen flex flex-col bg-slate-100 text-[#002244]">
+    <header class="sticky top-0 z-30 bg-[#003366] text-white border-b-4 border-emerald-500 shadow-md px-4 py-3">
+      <div class="max-w-2xl mx-auto flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5">
+          <button type="button" id="btn-nursing-back" class="px-3 py-1.5 rounded-xl bg-white/10 text-white text-xs font-bold cursor-pointer">← Início</button>
+          <div>
+            <h1 class="text-base sm:text-lg font-black leading-tight">ENFERMAGEM</h1>
+            <p class="text-[11px] text-sky-200">Canal: <span id="nursing-channel-label" class="font-mono font-bold text-white">AMBULATORIO01</span></p>
+          </div>
+        </div>
+        <span class="nursing-sync-badge px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-400/20 text-amber-200">Local</span>
+      </div>
+    </header>
+    <div class="max-w-2xl w-full mx-auto p-4 flex-1 flex flex-col gap-4">
+      <div class="grid grid-cols-3 gap-2.5 text-center">
+        <div class="bg-white border border-slate-200 rounded-2xl p-3"><div id="nursing-stat-pending" class="text-2xl font-black text-[#003366]">0</div><div class="text-[11px] font-bold text-slate-500 uppercase">Aguardando</div></div>
+        <div class="bg-emerald-50 border border-emerald-200 rounded-2xl p-3"><div id="nursing-stat-released" class="text-2xl font-black text-emerald-700">0</div><div class="text-[11px] font-bold text-emerald-700 uppercase">Liberados</div></div>
+        <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3"><div id="nursing-stat-called" class="text-2xl font-black text-slate-600">0</div><div class="text-[11px] font-bold text-slate-500 uppercase">Atendidos</div></div>
+      </div>
+      <input id="nursing-search" type="text" placeholder="Buscar por nome ou horário..." class="w-full px-4 py-3.5 rounded-2xl bg-white border border-slate-300 text-base text-[#002244]" />
+      <div id="nursing-list" class="space-y-3 pb-8"></div>
+    </div>
+  </section>
+
+  <!-- =========================================================
+       VIEW 4: ERGONOMIA (TWO-WAY PARITY)
+       ========================================================= -->
+  <section id="view-ergo" class="hidden min-h-screen flex flex-col bg-slate-100 text-[#002244]">
+    <header class="sticky top-0 z-30 bg-[#003366] text-white border-b-4 border-sky-500 shadow-md px-4 py-3">
+      <div class="max-w-5xl mx-auto flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5">
+          <button type="button" id="btn-ergo-back" class="px-3 py-1.5 rounded-xl bg-white/10 text-white text-xs font-bold cursor-pointer">← Início</button>
+          <div>
+            <h1 class="text-base sm:text-lg font-black leading-tight">ERGONOMIA</h1>
+            <p class="text-[11px] text-sky-200">Canal: <span id="ergo-channel-label" class="font-mono font-bold text-white">AMBULATORIO01</span></p>
+          </div>
+        </div>
+        <span class="ergo-sync-badge px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-400/20 text-amber-200">Local</span>
+      </div>
+    </header>
+    <div class="max-w-5xl w-full mx-auto p-4 sm:p-6 flex-1 space-y-4">
+      <form id="form-ergo-add" class="bg-white border border-slate-200 rounded-2xl p-4 grid grid-cols-1 md:grid-cols-12 gap-3 shadow-sm">
+        <div class="md:col-span-4">
+          <label for="ergo-add-name" class="block text-[11px] font-bold text-slate-600 uppercase mb-1">Funcionário</label>
+          <input id="ergo-add-name" type="text" required placeholder="Nome completo" class="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-300 text-sm text-[#002244]" />
+        </div>
+        <div class="md:col-span-5">
+          <label for="ergo-add-reason" class="block text-[11px] font-bold text-slate-600 uppercase mb-1">Motivo</label>
+          <input id="ergo-add-reason" type="text" required placeholder="Posto / restrição ergonômica" class="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-300 text-sm text-[#002244]" />
+        </div>
+        <div class="md:col-span-3">
+          <label for="ergo-add-deadline" class="block text-[11px] font-bold text-slate-600 uppercase mb-1">Data da Alta</label>
+          <input id="ergo-add-deadline" type="date" required class="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-300 text-sm text-[#002244]" />
+        </div>
+        <div class="md:col-span-6">
+          <label for="ergo-add-doc-note" class="block text-[11px] font-bold text-[#003366] uppercase mb-1">Observação do Médico</label>
+          <textarea id="ergo-add-doc-note" rows="2" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-300 text-sm text-[#002244]"></textarea>
+        </div>
+        <div class="md:col-span-6">
+          <label for="ergo-add-ergo-note" class="block text-[11px] font-bold text-[#0080C9] uppercase mb-1">Observação da Ergonomista</label>
+          <textarea id="ergo-add-ergo-note" rows="2" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-300 text-sm text-[#002244]"></textarea>
+        </div>
+        <div class="md:col-span-12 flex justify-end">
+          <button type="submit" class="px-6 py-2.5 rounded-xl bg-[#003366] hover:bg-[#002244] text-white text-sm font-extrabold cursor-pointer">Incluir Remanejado</button>
+        </div>
+      </form>
+
+      <div class="bg-white border border-slate-200 rounded-2xl p-4 flex flex-wrap items-center gap-3">
+        <select id="ergo-filter-status" class="px-3 py-2 rounded-xl bg-slate-50 border border-slate-300 text-sm font-bold text-[#002244]">
+          <option value="ALL">Todos</option>
+          <option value="ATIVO">Ativos</option>
+          <option value="ALTA">Alta concluída</option>
+        </select>
+        <input id="ergo-search" type="text" placeholder="Buscar funcionário ou motivo..." class="flex-1 min-w-[200px] px-3 py-2 rounded-xl bg-slate-50 border border-slate-300 text-sm text-[#002244]" />
+      </div>
+      <div id="ergo-portal-list" class="space-y-3 pb-8"></div>
+    </div>
+  </section>
+
+  <!-- =========================================================
+       VIEW 5: RH - ADMISSIONAIS (READ-ONLY)
+       ========================================================= -->
+  <section id="view-rh" class="hidden min-h-screen flex flex-col bg-slate-100 text-[#002244]">
+    <header class="sticky top-0 z-30 bg-[#003366] text-white border-b-4 border-amber-500 shadow-md px-4 py-3">
+      <div class="max-w-4xl mx-auto flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5">
+          <button type="button" id="btn-rh-back" class="px-3 py-1.5 rounded-xl bg-white/10 text-white text-xs font-bold cursor-pointer">← Início</button>
+          <div>
+            <h1 class="text-base sm:text-lg font-black leading-tight">RH - ADMISSIONAIS</h1>
+            <p class="text-[11px] text-sky-200">Canal: <span id="rh-channel-label" class="font-mono font-bold text-white">AMBULATORIO01</span></p>
+          </div>
+        </div>
+        <button type="button" id="btn-rh-portal-export" class="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold cursor-pointer">CSV</button>
+      </div>
+    </header>
+    <div class="max-w-4xl w-full mx-auto p-4 sm:p-6 flex-1 space-y-4">
+      <div class="bg-white border border-slate-200 rounded-2xl p-4 flex flex-wrap items-center gap-3">
+        <input id="rh-portal-date" type="date" class="px-3 py-2 rounded-xl bg-slate-50 border border-slate-300 text-sm text-[#002244]" />
+        <button type="button" id="btn-rh-portal-clear-date" class="px-3 py-2 rounded-xl bg-slate-100 text-xs font-bold text-slate-700 cursor-pointer">Todas as datas</button>
+        <select id="rh-portal-status" class="px-3 py-2 rounded-xl bg-slate-50 border border-slate-300 text-sm font-bold text-[#002244]">
+          <option value="ALL">Todos</option>
+          <option value="APTO">APTO</option>
+          <option value="INAPTO">INAPTO</option>
+        </select>
+        <input id="rh-portal-search" type="text" placeholder="Buscar candidato..." class="flex-1 min-w-[180px] px-3 py-2 rounded-xl bg-slate-50 border border-slate-300 text-sm text-[#002244]" />
+      </div>
+      <div id="rh-portal-list" class="space-y-2 pb-8"></div>
+    </div>
+  </section>
+
+  <!-- =========================================================
+       VIEW 6: GESTANTES (INDEPENDENTE)
+       ========================================================= -->
+  <section id="view-gestantes" class="hidden min-h-screen flex flex-col bg-slate-100 text-[#002244]">
+    <header class="sticky top-0 z-30 bg-[#003366] text-white border-b-4 border-teal-500 shadow-md px-4 sm:px-6 py-3">
+      <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <button type="button" id="btn-gest-back" class="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold cursor-pointer">← Início</button>
+          <div class="jbs-logo-slot bg-white rounded-lg px-2.5 py-1 flex items-center justify-center min-w-[64px] h-[38px]">
+            <span class="jbs-logo-text font-black text-lg text-[#003366]">JBS</span>
+            <img class="jbs-logo-img hidden max-h-7 w-auto object-contain" alt="Logo JBS" />
+          </div>
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="font-extrabold text-white text-base sm:text-lg leading-none">GESTANTES</span>
+              <span class="gest-sync-badge px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-400/20 text-amber-200 border border-amber-300/40">Local</span>
+            </div>
+            <div class="text-xs text-sky-200 mt-0.5">Canal: <span id="gest-channel-label" class="font-mono font-bold text-white">AMBULATORIO01</span></div>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" id="btn-gest-new" class="px-4 py-2 rounded-xl bg-white text-[#003366] text-xs font-extrabold cursor-pointer hover:bg-slate-100">+ Nova Gestante</button>
+          <button type="button" id="btn-gest-export-top" class="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-extrabold cursor-pointer">Exportar Excel (.xlsx)</button>
+        </div>
+      </div>
+    </header>
+
+    <div class="bg-white border-b border-slate-200 px-4 sm:px-6">
+      <div class="max-w-7xl mx-auto flex flex-wrap gap-2 py-2.5" id="gest-subtabs">
+        <button type="button" data-gest-tab="home" class="gest-tab-btn px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold bg-[#003366] text-white cursor-pointer">Início (Painel)</button>
+        <button type="button" data-gest-tab="lista" class="gest-tab-btn px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 text-slate-700 cursor-pointer">Cadastro &amp; Remanejamento</button>
+        <button type="button" data-gest-tab="importexport" class="gest-tab-btn px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 text-slate-700 cursor-pointer">Importar / Exportar &amp; Backup</button>
+      </div>
+    </div>
+
+    <div class="max-w-7xl w-full mx-auto p-4 sm:p-6 flex-1 space-y-5">
+      <div id="gest-view-home" class="gest-subview active space-y-5">
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
+            <div class="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Gestantes Ativas</div>
+            <div id="kpi-ativas" class="text-3xl font-black text-[#003366] my-1">0</div>
+            <div class="text-xs text-slate-500">Em acompanhamento</div>
+          </div>
+          <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
+            <div class="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Afastadas / Licença</div>
+            <div id="kpi-afastadas" class="text-3xl font-black text-[#003366] my-1">0</div>
+            <div class="text-xs text-slate-500">INSS ou Licença Maternidade</div>
+          </div>
+          <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
+            <div class="text-[11px] font-bold text-slate-500 uppercase tracking-wider">DPP Próximos 30 dias</div>
+            <div id="kpi-dpp30" class="text-3xl font-black text-amber-600 my-1">0</div>
+            <div class="text-xs text-slate-500">Atenção ao afastamento</div>
+          </div>
+          <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
+            <div class="text-[11px] font-bold text-slate-500 uppercase tracking-wider">3º Trimestre (≥ 28 sem)</div>
+            <div id="kpi-tri3" class="text-3xl font-black text-[#0080C9] my-1">0</div>
+            <div class="text-xs text-slate-500">Entre as gestantes ativas</div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div class="lg:col-span-7 bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+              <h3 class="text-base font-extrabold text-[#003366]">Gestantes Ativas por Setor de Remanejamento</h3>
+              <button type="button" id="btn-gest-go-lista" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-[#003366] cursor-pointer">Ver tabela completa →</button>
+            </div>
+            <div id="gest-chart-setores" class="space-y-3"></div>
+          </div>
+          <div class="lg:col-span-5 bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
+            <h3 class="text-base font-extrabold text-[#003366] mb-4">Alertas de Acompanhamento (DPP)</h3>
+            <ul id="gest-alertas-lista" class="space-y-2.5 text-sm"></ul>
+          </div>
+        </div>
+      </div>
+
+      <div id="gest-view-lista" class="gest-subview">
+        <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
+          <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <h3 class="text-base font-extrabold text-[#003366]">Lista de Gestantes Cadastradas</h3>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" id="btn-gest-add-lista" class="px-3.5 py-2 rounded-xl bg-[#003366] text-white text-xs font-bold cursor-pointer">+ Adicionar</button>
+              <button type="button" id="btn-gest-export-lista" class="px-3.5 py-2 rounded-xl bg-teal-600 text-white text-xs font-bold cursor-pointer">Baixar Excel (.xlsx)</button>
+            </div>
+          </div>
+          <div class="flex flex-wrap gap-3 mb-4">
+            <input type="text" id="gest-filter-search" placeholder="Buscar por nome, matrícula ou setor..." class="flex-1 min-w-[220px] px-3 py-2 rounded-xl bg-slate-50 border border-slate-300 text-sm text-[#002244]" />
+            <select id="gest-filter-setor" class="px-3 py-2 rounded-xl bg-slate-50 border border-slate-300 text-sm text-[#002244]">
+              <option value="">Todos os setores de remanejamento</option>
+            </select>
+            <select id="gest-filter-status" class="px-3 py-2 rounded-xl bg-slate-50 border border-slate-300 text-sm text-[#002244]">
+              <option value="">Todos os status</option>
+              <option value="Ativa">Ativa</option>
+              <option value="Afastada">Afastada</option>
+              <option value="Licença Maternidade">Licença Maternidade</option>
+            </select>
+          </div>
+          <div class="overflow-x-auto max-h-[540px] border border-slate-100 rounded-xl">
+            <table class="w-full text-left border-collapse text-sm">
+              <thead>
+                <tr class="bg-slate-50 text-slate-500 text-xs uppercase tracking-wider sticky top-0 z-10 border-b border-slate-200">
+                  <th class="px-3 py-3 font-bold">Matrícula</th>
+                  <th class="px-3 py-3 font-bold">Nome</th>
+                  <th class="px-3 py-3 font-bold">Setor Origem</th>
+                  <th class="px-3 py-3 font-bold">Setor Remanejamento</th>
+                  <th class="px-3 py-3 font-bold">DPP</th>
+                  <th class="px-3 py-3 font-bold">IG (Sem.)</th>
+                  <th class="px-3 py-3 font-bold">Status</th>
+                  <th class="px-3 py-3 font-bold">Obs. / Restrições</th>
+                  <th class="px-3 py-3 font-bold text-right">Ações</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-gestantes" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div id="gest-view-importexport" class="gest-subview space-y-5">
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+          <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm flex flex-col justify-between">
+            <div>
+              <h3 class="text-base font-extrabold text-[#003366] mb-2">Função Reversa: Exportar para Excel (.xlsx)</h3>
+              <p class="text-sm text-slate-600 mb-4">Gera uma planilha Excel com duas abas: <strong>Gestantes</strong> e <strong>Resumo por Setor</strong>.</p>
+            </div>
+            <div>
+              <button type="button" id="btn-gest-export-tab" class="px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-bold cursor-pointer">Gerar Planilha Excel (.xlsx)</button>
+            </div>
+          </div>
+
+          <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm flex flex-col justify-between">
+            <div>
+              <h3 class="text-base font-extrabold text-[#003366] mb-2">Importar Planilha Excel (.xlsx / .csv)</h3>
+              <input type="file" id="gest-import-file" accept=".xlsx,.xls,.csv" class="block w-full text-sm text-slate-700 border border-slate-300 rounded-xl p-2 bg-slate-50 cursor-pointer" />
+            </div>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
+          <h3 class="text-base font-extrabold text-[#003366] mb-3">Backup em JSON</h3>
+          <div class="flex flex-wrap gap-3">
+            <button type="button" id="btn-gest-export-json" class="px-4 py-2 rounded-xl border border-slate-300 text-sm font-bold text-[#003366] hover:bg-slate-50 cursor-pointer">Exportar Backup (.json)</button>
+            <label class="px-4 py-2 rounded-xl border border-slate-300 text-sm font-bold text-[#003366] hover:bg-slate-50 cursor-pointer">
+              Restaurar Backup (.json)
+              <input type="file" id="gest-import-json-file" accept=".json" class="hidden" />
+            </label>
+            <button type="button" id="btn-gest-reset-demo" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold cursor-pointer">Restaurar Exemplo (33 ativas)</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- =========================================================
+       VIEW 7: TV RECEPÇÃO
+       ========================================================= -->
+  <section id="view-tv" class="hidden min-h-screen flex flex-col justify-between bg-[#002244] text-white select-none relative overflow-hidden">
+    <div id="tv-audio-overlay" class="fixed inset-0 z-50 bg-[#001a33]/95 backdrop-blur-sm flex flex-col items-center justify-center p-6 text-center">
+      <div class="bg-white text-[#002244] rounded-3xl p-8 sm:p-12 max-w-lg w-full shadow-2xl border-t-8 border-[#0080C9]">
+        <h2 class="text-2xl sm:text-3xl font-black text-[#003366] mb-2">Saúde Ocupacional — Seberi/RS</h2>
+        <p class="text-slate-600 text-sm sm:text-base mb-8">Ative o som <em>plim-plom</em> e inicie o modo TV.</p>
+        <button type="button" id="btn-unlock-tv" class="w-full py-4 px-6 rounded-2xl bg-[#0080C9] hover:bg-[#006da8] text-white font-black text-lg cursor-pointer">Ativar Som / Iniciar Modo TV</button>
+      </div>
+    </div>
+
+    <header class="flex items-center justify-between px-6 sm:px-10 py-4 bg-[#003366] border-b-4 border-[#0080C9]">
+      <div class="flex items-center gap-4">
+        <div class="jbs-logo-slot bg-white rounded-2xl px-4 py-2 flex items-center justify-center min-w-[90px] h-[52px]">
+          <span class="jbs-logo-text font-black text-3xl text-[#003366]">JBS</span>
+          <img class="jbs-logo-img hidden max-h-10 w-auto object-contain" alt="Logo JBS" />
+        </div>
+        <div>
+          <h1 class="text-xl sm:text-3xl font-black text-white">JBS | Saúde Ocupacional</h1>
+          <div class="text-xs sm:text-sm text-sky-200 font-semibold">Seberi/RS • <span id="tv-channel-badge" class="font-mono text-white">CANAL: AMBULATORIO01</span></div>
+        </div>
+      </div>
+      <div class="flex items-center gap-4">
+        <div class="text-right">
+          <div id="tv-clock" class="text-3xl sm:text-5xl font-black font-mono text-white leading-none">00:00</div>
+          <div id="tv-date" class="text-xs text-sky-200 mt-1 capitalize">--/--/----</div>
+        </div>
+        <div class="tv-subtle-controls flex flex-col gap-1">
+          <button type="button" id="btn-tv-fullscreen" class="px-3 py-1.5 rounded-xl bg-white/10 text-white text-xs font-semibold cursor-pointer">Tela Cheia</button>
+          <button type="button" id="btn-tv-back" class="px-3 py-1.5 rounded-xl bg-white/10 text-sky-200 text-xs font-semibold cursor-pointer">Voltar</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-6 p-5 sm:p-8 items-stretch">
+      <div class="lg:col-span-8 flex items-center justify-center">
+        <div id="tv-main-card" class="w-full h-full min-h-[340px] flex flex-col items-center justify-center bg-white text-[#003366] rounded-[2.5rem] border-4 border-transparent px-6 sm:px-10 py-10 text-center shadow-2xl">
+          <div id="tv-active-state" class="hidden w-full">
+            <div class="inline-block px-5 py-1.5 rounded-full bg-[#e6f4fb] text-[#0080C9] text-base sm:text-xl font-black tracking-[0.2em] uppercase mb-5">Chamada de Paciente</div>
+            <div id="tv-patient-name" class="font-black text-[#003366] leading-tight break-words mb-4" style="font-size: clamp(2.6rem, 6vw, 6.2rem);">--</div>
+            <div id="tv-patient-time" class="text-lg sm:text-2xl font-mono font-bold text-slate-500 mb-7">--:--</div>
+            <div class="inline-flex items-center gap-3 px-8 py-4 rounded-3xl bg-[#003366] text-white">
+              <span class="w-3.5 h-3.5 rounded-full bg-[#38bdf8] animate-ping"></span>
+              <span id="tv-room-name" class="text-xl sm:text-3xl font-black uppercase">CONSULTÓRIO MÉDICO</span>
+            </div>
+          </div>
+          <div id="tv-idle-state">
+            <p class="text-lg sm:text-2xl font-bold text-slate-400 uppercase tracking-[0.2em] mb-4">Aguardando próxima chamada</p>
+            <div id="tv-idle-room" class="text-3xl sm:text-5xl font-black text-[#003366] uppercase mb-6">CONSULTÓRIO MÉDICO</div>
+            <div class="w-24 h-1.5 bg-[#0080C9] mx-auto rounded-full"></div>
+          </div>
+        </div>
+      </div>
+
+      <aside class="lg:col-span-4 bg-[#001830] border border-white/15 rounded-[2rem] p-5 sm:p-6 flex flex-col">
+        <div class="flex items-center justify-between pb-3 mb-4 border-b border-white/10">
+          <h2 class="text-base sm:text-lg font-black uppercase tracking-wider text-emerald-300">Aguardando Atendimento</h2>
+          <span id="tv-waiting-count" class="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-200 text-xs font-black">0</span>
+        </div>
+        <div id="tv-waiting-list" class="flex-1 overflow-y-auto space-y-2.5 pr-1 max-h-[420px]"></div>
+      </aside>
+    </main>
+
+    <footer class="bg-[#001830] border-t border-white/10 px-6 sm:px-10 py-4">
+      <div class="flex flex-col sm:flex-row sm:items-center gap-3">
+        <div class="text-xs font-extrabold uppercase tracking-[0.2em] text-sky-300 shrink-0">Últimos Chamados:</div>
+        <div id="tv-history" class="flex-1 grid grid-cols-1 sm:grid-cols-3 gap-3"></div>
+      </div>
+    </footer>
+  </section>
+
+  <script>
+    document.addEventListener('DOMContentLoaded', function () {
+      var FIREBASE_RTDB_URL = 'https://ambulatorio-seberi-default-rtdb.firebaseio.com';
+      var POLL_INTERVAL_MS = 3500;
+      var DOCTOR_ACCESS_PIN = 'MEDICO2026';
+
+      function $(id) { return document.getElementById(id); }
+      function on(id, ev, fn) { var el = $(id); if (el) el.addEventListener(ev, fn); }
+
+      var doctorUnlockedThisTab = false;
+      var pendingDoctorAction = null;
+
+      function requestDoctorAccess(afterUnlock) {
+        if (doctorUnlockedThisTab) { afterUnlock(); return; }
+        pendingDoctorAction = afterUnlock;
+        $('pin-input').value = '';
+        $('pin-error').classList.add('hidden');
+        $('pin-modal').classList.remove('hidden');
+        setTimeout(function () { $('pin-input').focus(); }, 50);
+      }
+
+      function todayISO() {
+        var d = new Date();
+        return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+      }
+      function formatTime(d) { return (d || new Date()).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); }
+      function formatDateBR(iso) {
+        if (!iso) return '-';
+        var parts = String(iso).split('-');
+        return parts.length === 3 ? parts[2] + '/' + parts[1] + '/' + parts[0] : iso;
+      }
+      function escapeHtml(s) {
+        return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      }
+      function showToast(msg, type) {
+        var container = $('toast-container');
+        if (!container) return;
+        var colors = { success: 'bg-emerald-600 text-white', error: 'bg-rose-600 text-white', warning: 'bg-amber-600 text-white', info: 'bg-[#003366] text-white' };
+        var el = document.createElement('div');
+        el.className = 'pointer-events-auto px-4 py-3 rounded-xl shadow-xl text-sm font-semibold ' + (colors[type] || colors.info);
+        el.textContent = msg;
+        container.appendChild(el);
+        setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 2800);
+      }
+      function showConfirm(title, msg, onOk) {
+        $('confirm-title').textContent = title;
+        $('confirm-message').textContent = msg;
+        $('confirm-modal').classList.remove('hidden');
+        function cleanup() {
+          $('confirm-modal').classList.add('hidden');
+          $('confirm-ok-btn').onclick = null;
+          $('confirm-cancel-btn').onclick = null;
+        }
+        $('confirm-cancel-btn').onclick = cleanup;
+        $('confirm-ok-btn').onclick = function () { cleanup(); onOk(); };
+      }
+
+      var memStore = {};
+      function storageGet(k) {
+        try { return window.localStorage.getItem(k); } catch (e) { return Object.prototype.hasOwnProperty.call(memStore, k) ? memStore[k] : null; }
+      }
+      function storageSet(k, v) {
+        try { window.localStorage.setItem(k, v); } catch (e) { memStore[k] = v; }
+      }
+
+      var channelCode = (storageGet('jbs_channel') || 'AMBULATORIO01').toUpperCase();
+      var roomName = storageGet('jbs_room') || 'CONSULTÓRIO MÉDICO';
+      var notifySoundEnabled = storageGet('jbs_notify') !== 'false';
+      var customLogoDataUrl = storageGet('jbs_logo') || '';
+
+      var syncStatus = 'local';
+      var queue = [], queueFilter = 'all';
+      var currentCall = { name: '', time: '', room: roomName, timestamp: null, callId: null, history: [] };
+      var rhAdmissions = [], relocations = [], nexoCases = [], gestantes = [];
+      var admissionalOpen = false, lastPlayedCallId = null, tvAudioUnlocked = false, audioCtx = null, currentWorkbook = null, bc = null, pollTimer = null;
+
+      function makeGestanteSeed() {
+        var sectors = [
+          { name: 'Lavanderia', count: 12 },
+          { name: 'Restaurante', count: 12 },
+          { name: 'ADM', count: 2 },
+          { name: 'Qualidade ADM', count: 2 },
+          { name: 'Agro', count: 2 },
+          { name: 'Segurança / Line / ADM Agro', count: 3 }
+        ];
+        var rows = [], idx = 1, today = new Date();
+        today.setHours(0, 0, 0, 0);
+        sectors.forEach(function (s) {
+          for (var i = 1; i <= s.count; i++) {
+            var dpp = new Date(today);
+            dpp.setDate(today.getDate() + 18 + ((idx * 11) % 190));
+            var dum = new Date(dpp);
+            dum.setDate(dpp.getDate() - 280);
+            rows.push({
+              id: 'seed-' + idx,
+              matricula: String(20000 + idx),
+              nome: 'Colaboradora Exemplo ' + String(idx).padStart(2, '0'),
+              origem: i % 2 === 0 ? 'Produção / Embalagem' : 'Desossa / Sala de Cortes',
+              setor: s.name,
+              dum: dum.toISOString().slice(0, 10),
+              dpp: dpp.toISOString().slice(0, 10),
+              status: 'Ativa',
+              aso: today.toISOString().slice(0, 10),
+              obs: 'Remanejamento preventivo – sem exposição a frio/esforço.'
+            });
+            idx++;
+          }
+        });
+        return rows;
+      }
+
+      function setSyncBadge(status) {
+        syncStatus = status;
+        var label = status === 'online' ? 'Online' : (status === 'error' ? 'Erro Nuvem' : 'Local');
+        var badgeCls = status === 'online'
+          ? 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-400/20 text-emerald-100 border border-emerald-300/40'
+          : (status === 'error'
+            ? 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-rose-500/25 text-rose-100 border border-rose-300/50'
+            : 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-400/20 text-amber-100 border border-amber-300/40');
+        var dotCls = status === 'online' ? 'w-2 h-2 rounded-full bg-emerald-300' : (status === 'error' ? 'w-2 h-2 rounded-full bg-rose-300' : 'w-2 h-2 rounded-full bg-amber-300');
+
+        if ($('home-sync-badge')) { $('home-sync-badge').className = badgeCls; $('home-sync-dot').className = dotCls; $('home-sync-text').textContent = label; }
+        if ($('control-sync-badge')) { $('control-sync-badge').textContent = label; }
+        document.querySelectorAll('.nursing-sync-badge, .ergo-sync-badge, .gest-sync-badge').forEach(function (el) { el.textContent = label; });
+      }
+
+      function key(name) { return 'jbs_' + channelCode + '_' + name; }
+      function readJSON(k, fb) { try { var v = storageGet(k); return v ? JSON.parse(v) : fb; } catch (e) { return fb; } }
+      function writeJSON(k, v) { try { storageSet(k, JSON.stringify(v)); } catch (e) {} }
+
+      function loadLocal() {
+        queue = readJSON(key('queue'), []);
+        currentCall = readJSON(key('call'), { name: '', time: '', room: roomName, timestamp: null, callId: null, history: [] });
+        rhAdmissions = readJSON(key('rh'), []);
+        relocations = readJSON(key('rem'), []);
+        nexoCases = readJSON(key('nexo'), []);
+        var storedGest = readJSON(key('gestantes'), null);
+        if (storedGest !== null) gestantes = storedGest;
+        else { gestantes = makeGestanteSeed(); writeJSON(key('gestantes'), gestantes); }
+      }
+
+      function rtdbUrl(node) {
+        return FIREBASE_RTDB_URL + '/channels/' + encodeURIComponent(channelCode) + '/' + node + '.json';
+      }
+
+      function rtdbPut(node, data) {
+        try {
+          fetch(rtdbUrl(node), {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(data)
+          }).then(function (res) {
+            setSyncBadge(res.ok ? 'online' : 'error');
+          }).catch(function () {
+            setSyncBadge('error');
+          });
+        } catch (e) {
+          setSyncBadge('error');
+        }
+      }
+
+      function normalizeArray(val) {
+        if (!val) return [];
+        if (Array.isArray(val)) return val.filter(Boolean);
+        return Object.keys(val).map(function (k) { return val[k]; }).filter(Boolean);
+      }
+
+      function pullFirebase() {
+        try {
+          fetch(FIREBASE_RTDB_URL + '/channels/' + encodeURIComponent(channelCode) + '.json')
+            .then(function (res) {
+              if (!res.ok) throw new Error('HTTP ' + res.status);
+              return res.json();
+            })
+            .then(function (data) {
+              setSyncBadge('online');
+              if (!data) return;
+              var changed = false;
+              if (Object.prototype.hasOwnProperty.call(data, 'queue')) {
+                var nextQ = normalizeArray(data.queue);
+                if (JSON.stringify(nextQ) !== JSON.stringify(queue)) { queue = nextQ; writeJSON(key('queue'), queue); changed = true; }
+              }
+              if (Object.prototype.hasOwnProperty.call(data, 'call') && data.call) {
+                var nextC = Object.assign({ name: '', time: '', room: roomName, timestamp: null, callId: null, history: [] }, data.call);
+                nextC.history = normalizeArray(nextC.history);
+                if (JSON.stringify(nextC) !== JSON.stringify(currentCall)) { currentCall = nextC; writeJSON(key('call'), currentCall); changed = true; }
+              }
+              if (Object.prototype.hasOwnProperty.call(data, 'rh')) {
+                var nextRH = normalizeArray(data.rh);
+                if (JSON.stringify(nextRH) !== JSON.stringify(rhAdmissions)) { rhAdmissions = nextRH; writeJSON(key('rh'), rhAdmissions); changed = true; }
+              }
+              if (Object.prototype.hasOwnProperty.call(data, 'rem')) {
+                var nextRem = normalizeArray(data.rem);
+                if (JSON.stringify(nextRem) !== JSON.stringify(relocations)) { relocations = nextRem; writeJSON(key('rem'), relocations); changed = true; }
+              }
+              if (Object.prototype.hasOwnProperty.call(data, 'nexo')) {
+                var nextNexo = normalizeArray(data.nexo);
+                if (JSON.stringify(nextNexo) !== JSON.stringify(nexoCases)) { nexoCases = nextNexo; writeJSON(key('nexo'), nexoCases); changed = true; }
+              }
+              if (Object.prototype.hasOwnProperty.call(data, 'gestantes')) {
+                var nextGest = normalizeArray(data.gestantes);
+                if (JSON.stringify(nextGest) !== JSON.stringify(gestantes)) { gestantes = nextGest; writeJSON(key('gestantes'), gestantes); changed = true; }
+              }
+              if (changed) {
+                renderAll();
+                if ($('view-tv') && !$('view-tv').classList.contains('hidden')) renderTV(true);
+              }
+            })
+            .catch(function () {
+              setSyncBadge('error');
+            });
+        } catch (e) {
+          setSyncBadge('error');
+        }
+      }
+
+      function broadcast(type, payload) {
+        try { if (bc) bc.postMessage({ type: type, channel: channelCode, payload: payload }); } catch (e) {}
+      }
+
+      function saveQueue() { writeJSON(key('queue'), queue); broadcast('QUEUE', queue); rtdbPut('queue', queue); }
+      function saveCall() { writeJSON(key('call'), currentCall); broadcast('CALL', currentCall); rtdbPut('call', currentCall); }
+      function saveRH() { writeJSON(key('rh'), rhAdmissions); broadcast('RH', rhAdmissions); rtdbPut('rh', rhAdmissions); }
+      function saveRem() { writeJSON(key('rem'), relocations); broadcast('REM', relocations); rtdbPut('rem', relocations); }
+      function saveNexo() { writeJSON(key('nexo'), nexoCases); broadcast('NEXO', nexoCases); rtdbPut('nexo', nexoCases); }
+      function saveGestantes() { writeJSON(key('gestantes'), gestantes); broadcast('GESTANTES', gestantes); rtdbPut('gestantes', gestantes); }
+
+      function setupChannel() {
+        try { if (bc) bc.close(); } catch (e) {}
+        bc = null;
+        try {
+          if (typeof BroadcastChannel !== 'undefined') {
+            bc = new BroadcastChannel('jbs_bus_' + channelCode);
+            bc.onmessage = function (ev) {
+              if (!ev || !ev.data || ev.data.channel !== channelCode) return;
+              if (ev.data.type === 'QUEUE') { queue = ev.data.payload || []; renderQueue(); renderNursing(); renderTVWaiting(); renderReleasedBanner(); }
+              if (ev.data.type === 'CALL') { currentCall = ev.data.payload || currentCall; renderControlCurrent(); renderTV(true); }
+              if (ev.data.type === 'RH') { rhAdmissions = ev.data.payload || []; renderRHControl(); renderRHPortal(); syncAdmissionalUI(); }
+              if (ev.data.type === 'REM') { relocations = ev.data.payload || []; renderRelocations(); renderErgoPortal(); }
+              if (ev.data.type === 'NEXO') { nexoCases = ev.data.payload || []; renderNexo(); }
+              if (ev.data.type === 'GESTANTES') { gestantes = ev.data.payload || []; renderGestantesAll(); }
+            };
+          }
+        } catch (e) { bc = null; }
+
+        if (pollTimer) clearInterval(pollTimer);
+        pullFirebase();
+        pollTimer = setInterval(pullFirebase, POLL_INTERVAL_MS);
+      }
+
+      try {
+        window.addEventListener('storage', function (e) {
+          if (!e || !e.key || e.key.indexOf('jbs_' + channelCode + '_') !== 0) return;
+          loadLocal(); renderAll();
+          if ($('view-tv') && !$('view-tv').classList.contains('hidden')) renderTV(true);
+        });
+      } catch (e) {}
+
+      function unlockAudio() {
+        try {
+          var AC = window.AudioContext || window.webkitAudioContext;
+          if (!AC) return;
+          if (!audioCtx) audioCtx = new AC();
+          if (audioCtx.state === 'suspended') audioCtx.resume();
+        } catch (e) {}
+      }
+      function playChime() {
+        try {
+          unlockAudio(); if (!audioCtx) return;
+          var now = audioCtx.currentTime;
+          [[659.25, 0, 0.75], [523.25, 0.36, 1.15]].forEach(function (t) {
+            var o = audioCtx.createOscillator(), g = audioCtx.createGain();
+            o.type = 'sine'; o.frequency.setValueAtTime(t[0], now + t[1]);
+            g.gain.setValueAtTime(0.0001, now + t[1]); g.gain.exponentialRampToValueAtTime(0.25, now + t[1] + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, now + t[1] + t[2]);
+            o.connect(g); g.connect(audioCtx.destination); o.start(now + t[1]); o.stop(now + t[1] + t[2] + 0.05);
+          });
+        } catch (e) {}
+      }
+      function playSoftBeep() {
+        try {
+          unlockAudio(); if (!audioCtx) return;
+          var now = audioCtx.currentTime, o = audioCtx.createOscillator(), g = audioCtx.createGain();
+          o.type = 'sine'; o.frequency.setValueAtTime(880, now);
+          g.gain.setValueAtTime(0.0001, now); g.gain.exponentialRampToValueAtTime(0.12, now + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
+          o.connect(g); g.connect(audioCtx.destination); o.start(now); o.stop(now + 0.26);
+        } catch (e) {}
+      }
+
+      function applyLogo(url) {
+        document.querySelectorAll('.jbs-logo-slot').forEach(function (slot) {
+          var t = slot.querySelector('.jbs-logo-text'), img = slot.querySelector('.jbs-logo-img');
+          if (!t || !img) return;
+          if (url) { img.src = url; img.classList.remove('hidden'); t.classList.add('hidden'); }
+          else { img.classList.add('hidden'); t.classList.remove('hidden'); }
+        });
+      }
+
+      setInterval(function () {
+        var now = new Date();
+        if ($('tv-clock')) $('tv-clock').textContent = formatTime(now);
+        if ($('tv-date')) $('tv-date').textContent = now.toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' });
+      }, 1000);
+
+      function sortByTime(arr) { return arr.slice().sort(function (a, b) { return (a.time || '99:99').localeCompare(b.time || '99:99'); }); }
+
+      function renderReleasedBanner() {
+        var banner = $('released-alert-banner');
+        if (!banner) return;
+        var waitingCount = queue.filter(function (p) { return p.released && p.status !== 'Chamado'; }).length;
+        if (waitingCount > 0) {
+          $('released-alert-count').textContent = String(waitingCount);
+          banner.classList.remove('hidden');
+        } else {
+          banner.classList.add('hidden');
+        }
+      }
+
+      function syncAdmissionalUI() {
+        $('admissional-choices').classList.toggle('hidden', !admissionalOpen);
+        var radios = document.querySelectorAll('input[name="admissional-status"]');
+        radios.forEach(function (r) { r.checked = false; });
+        if (!currentCall.name) { $('admissional-feedback').textContent = ''; return; }
+        var d = todayISO();
+        var existing = rhAdmissions.find(function (r) { return r.date === d && r.name.toLowerCase() === currentCall.name.toLowerCase(); });
+        if (existing) {
+          radios.forEach(function (r) { r.checked = r.value === existing.status; });
+          $('admissional-feedback').textContent = 'RH: ' + existing.status;
+        } else {
+          $('admissional-feedback').textContent = '';
+        }
+      }
+
+      function renderControlCurrent() {
+        var el = $('current-patient-name');
+        el.textContent = currentCall.name || 'Nenhum paciente';
+        el.className = 'text-2xl sm:text-3xl font-black leading-tight break-words ' + (currentCall.name ? 'text-white' : 'text-white/60');
+        $('current-patient-room').textContent = currentCall.room || roomName;
+        $('current-call-time').textContent = currentCall.timestamp || '--:--';
+        syncAdmissionalUI();
+      }
+
+      function renderQueue() {
+        var q = ($('search-queue').value || '').toLowerCase().trim();
+        var rel = 0, pen = 0, cal = 0;
+        queue.forEach(function (p) { if (p.status === 'Chamado') cal++; else if (p.released) rel++; else pen++; });
+        $('queue-stats').textContent = rel + ' liberados • ' + pen + ' pendentes • ' + cal + ' chamados';
+        renderReleasedBanner();
+        var list = queue.filter(function (p) {
+          var ok = !q || p.name.toLowerCase().indexOf(q) !== -1 || (p.time || '').indexOf(q) !== -1;
+          if (!ok) return false;
+          if (queueFilter === 'liberado') return p.status !== 'Chamado' && p.released;
+          if (queueFilter === 'pendente') return p.status !== 'Chamado' && !p.released;
+          if (queueFilter === 'chamado') return p.status === 'Chamado';
+          return true;
+        }).sort(function (a, b) {
+          var rA = a.status === 'Chamado' ? 2 : (a.released ? 0 : 1), rB = b.status === 'Chamado' ? 2 : (b.released ? 0 : 1);
+          return rA !== rB ? rA - rB : (a.time || '99:99').localeCompare(b.time || '99:99');
+        });
+        if (!list.length) { $('queue-list').innerHTML = '<div class="py-12 text-center border-2 border-dashed border-slate-200 rounded-2xl text-slate-400 text-sm">Nenhum registro na fila.</div>'; return; }
+        $('queue-list').innerHTML = list.map(function (p) {
+          var isCalled = p.status === 'Chamado';
+          var badge = isCalled ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600">Chamado</span>'
+            : (p.released ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-black bg-emerald-100 text-emerald-800">LIBERADO</span>'
+            : '<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#e6f4fb] text-[#0080C9]">Aguardando</span>');
+          return '<div class="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 p-3.5 rounded-2xl border ' + (!isCalled && p.released ? 'border-emerald-300 bg-emerald-50/40' : 'border-slate-200 bg-slate-50') + '">' +
+            '<div class="min-w-0 flex-1"><div class="flex items-center gap-2">' + (p.time ? '<span class="font-mono text-xs font-bold px-2 py-0.5 rounded-md bg-white border border-slate-200">' + escapeHtml(p.time) + '</span>' : '') + '<span class="font-extrabold text-[#002244] truncate">' + escapeHtml(p.name) + '</span></div><div class="mt-1">' + badge + '</div></div>' +
+            '<div class="flex items-center gap-2">' +
+              (!isCalled ? '<button type="button" data-action="toggle-release" data-id="' + escapeHtml(p.id) + '" class="px-2.5 py-2 rounded-xl text-xs font-bold border bg-white cursor-pointer">' + (p.released ? 'Desfazer' : 'Liberar') + '</button>' : '') +
+              '<button type="button" data-action="call" data-id="' + escapeHtml(p.id) + '" class="px-3.5 py-2 rounded-xl bg-[#0080C9] text-white text-xs font-bold cursor-pointer">Chamar</button>' +
+              '<button type="button" data-action="remove" data-id="' + escapeHtml(p.id) + '" class="p-2 rounded-xl bg-white border border-slate-200 text-slate-400 hover:text-rose-600 cursor-pointer">✕</button>' +
+            '</div></div>';
+        }).join('');
+      }
+
+      function renderNursing() {
+        var q = ($('nursing-search').value || '').toLowerCase().trim();
+        var pen = 0, rel = 0, cal = 0;
+        queue.forEach(function (p) { if (p.status === 'Chamado') cal++; else if (p.released) rel++; else pen++; });
+        $('nursing-stat-pending').textContent = pen; $('nursing-stat-released').textContent = rel; $('nursing-stat-called').textContent = cal;
+        var list = sortByTime(queue).filter(function (p) { return !q || p.name.toLowerCase().indexOf(q) !== -1 || (p.time || '').indexOf(q) !== -1; });
+        if (!list.length) { $('nursing-list').innerHTML = '<div class="bg-white border-2 border-dashed border-slate-300 rounded-2xl p-8 text-center text-slate-500 text-sm">Nenhum colaborador na agenda.</div>'; return; }
+        $('nursing-list').innerHTML = list.map(function (p) {
+          var isCalled = p.status === 'Chamado';
+          var btn = isCalled ? '<span class="px-4 py-2.5 rounded-xl bg-slate-200 text-slate-600 text-xs font-black uppercase">Atendido</span>'
+            : (p.released ? '<button type="button" data-action="undo-release" data-id="' + escapeHtml(p.id) + '" class="px-4 py-3 rounded-xl bg-slate-100 border border-slate-300 text-xs font-bold cursor-pointer">Desfazer</button>'
+            : '<button type="button" data-action="release" data-id="' + escapeHtml(p.id) + '" class="px-5 py-3.5 rounded-xl bg-emerald-600 text-white text-sm font-black cursor-pointer">LIBERAR</button>');
+          return '<div class="flex items-center justify-between gap-3 p-4 rounded-2xl border-2 ' + (p.released && !isCalled ? 'bg-emerald-50 border-emerald-400' : 'bg-white border-slate-200') + '"><div><div class="font-mono text-xs font-bold text-slate-500">' + escapeHtml(p.time || '--:--') + '</div><div class="font-extrabold text-[#002244] text-base">' + escapeHtml(p.name) + '</div></div>' + btn + '</div>';
+        }).join('');
+      }
+
+      function renderTVWaiting() {
+        var waiting = sortByTime(queue.filter(function (p) { return p.released && p.status !== 'Chamado'; }));
+        $('tv-waiting-count').textContent = waiting.length;
+        $('tv-waiting-list').innerHTML = waiting.length ? waiting.map(function (w) {
+          return '<div class="flex items-center gap-3 rounded-2xl bg-white/10 border border-emerald-400/35 px-4 py-3"><span class="font-mono text-base font-black text-emerald-300 bg-emerald-500/20 px-2.5 py-1 rounded-lg">' + escapeHtml(w.time || '--:--') + '</span><span class="font-bold text-white text-lg">' + escapeHtml(w.name) + '</span></div>';
+        }).join('') : '<div class="rounded-2xl bg-white/5 border border-white/10 p-4 text-sky-100/50 text-sm text-center">Nenhum colaborador liberado</div>';
+      }
+
+      function renderTV(triggerAlert) {
+        if (currentCall.name) {
+          $('tv-active-state').classList.remove('hidden'); $('tv-idle-state').classList.add('hidden');
+          $('tv-patient-name').textContent = currentCall.name;
+          $('tv-patient-time').textContent = currentCall.time ? 'Horário agendado: ' + currentCall.time : '';
+          $('tv-room-name').textContent = currentCall.room || roomName;
+        } else {
+          $('tv-active-state').classList.add('hidden'); $('tv-idle-state').classList.remove('hidden');
+          $('tv-idle-room').textContent = currentCall.room || roomName;
+        }
+        renderTVWaiting();
+        var hist = currentCall.history || [];
+        $('tv-history').innerHTML = hist.length ? hist.slice(0, 3).map(function (h) {
+          return '<div class="flex items-center justify-between gap-2 rounded-xl bg-white/10 border border-white/15 px-4 py-2"><span class="font-bold text-white text-sm truncate">' + escapeHtml(h.name) + '</span><span class="font-mono text-xs font-bold text-sky-300">' + escapeHtml(h.time || '--:--') + '</span></div>';
+        }).join('') : '<div class="rounded-xl bg-white/5 border border-white/10 px-4 py-2 text-sky-100/50 text-xs">Nenhum registro ainda</div>';
+        if (triggerAlert && currentCall.callId && currentCall.callId !== lastPlayedCallId) {
+          lastPlayedCallId = currentCall.callId;
+          if (!$('view-tv').classList.contains('hidden')) {
+            var card = $('tv-main-card'); card.classList.remove('tv-pulse-active'); void card.offsetWidth; card.classList.add('tv-pulse-active');
+            if (tvAudioUnlocked) playChime();
+          }
+        }
+      }
+
+      function filterRH(dateVal, stVal, qVal) {
+        var q = (qVal || '').toLowerCase().trim();
+        return rhAdmissions.slice().sort(function (a, b) { return (b.date || '').localeCompare(a.date || ''); }).filter(function (r) {
+          if (dateVal && r.date !== dateVal) return false;
+          if (stVal && stVal !== 'ALL' && r.status !== stVal) return false;
+          if (q && (r.name || '').toLowerCase().indexOf(q) === -1) return false;
+          return true;
+        });
+      }
+
+      function renderRHControl() {
+        var list = filterRH($('rh-filter-date').value, $('rh-filter-status').value, $('rh-search').value);
+        $('rh-control-list').innerHTML = list.length ? list.map(function (r) {
+          var badge = r.status === 'APTO' ? '<span class="px-3 py-1 rounded-full text-xs font-black bg-emerald-100 text-emerald-800">APTO</span>' : '<span class="px-3 py-1 rounded-full text-xs font-black bg-rose-100 text-rose-800">INAPTO</span>';
+          return '<div class="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-2xl bg-slate-50 border border-slate-200"><div class="flex items-center gap-3"><span class="font-mono text-xs font-bold bg-white border px-2.5 py-1 rounded-lg">' + escapeHtml(r.date) + '</span><span class="font-extrabold">' + escapeHtml(r.name) + '</span></div><div class="flex items-center gap-2">' + badge + '<button type="button" data-rh-toggle="' + escapeHtml(r.id) + '" class="px-2.5 py-1.5 rounded-xl bg-white border text-xs font-bold cursor-pointer">Alternar</button><button type="button" data-rh-del="' + escapeHtml(r.id) + '" class="px-2.5 py-1.5 rounded-xl bg-rose-50 text-rose-700 text-xs font-bold cursor-pointer">✕</button></div></div>';
+        }).join('') : '<div class="text-center py-8 text-sm text-slate-400 border-2 border-dashed border-slate-200 rounded-2xl">Nenhum exame admissional registrado.</div>';
+      }
+
+      function renderRHPortal() {
+        var list = filterRH($('rh-portal-date').value, $('rh-portal-status').value, $('rh-portal-search').value);
+        $('rh-portal-list').innerHTML = list.length ? list.map(function (r) {
+          var badge = r.status === 'APTO' ? '<span class="px-3.5 py-1.5 rounded-full text-xs font-black bg-emerald-100 text-emerald-800">APTO</span>' : '<span class="px-3.5 py-1.5 rounded-full text-xs font-black bg-rose-100 text-rose-800">INAPTO</span>';
+          return '<div class="flex items-center justify-between gap-3 p-4 rounded-2xl bg-white border border-slate-200"><div><div class="font-mono text-xs font-bold text-slate-500">' + escapeHtml(r.date) + '</div><div class="font-extrabold text-base">' + escapeHtml(r.name) + '</div></div>' + badge + '</div>';
+        }).join('') : '<div class="bg-white text-center py-10 text-sm text-slate-400 rounded-2xl border">Nenhum registro encontrado.</div>';
+      }
+
+      function exportRHCSV(list) {
+        var lines = ['Data;Nome;Status'].concat(list.map(function (r) { return [r.date, (r.name || '').replace(/;/g, ' '), r.status].join(';'); }));
+        var blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+        var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'admissionais_' + channelCode + '_' + todayISO() + '.csv'; a.click();
+      }
+
+      function renderRelocations() {
+        var st = $('rem-filter-status').value, q = ($('rem-search').value || '').toLowerCase().trim();
+        var list = relocations.filter(function (r) { return (st === 'ALL' || r.status === st) && (!q || (r.name + ' ' + r.reason).toLowerCase().indexOf(q) !== -1); });
+        $('remanej-list').innerHTML = list.length ? list.map(function (r) {
+          var isAlta = r.status === 'ALTA';
+          return '<div class="p-4 rounded-2xl border ' + (isAlta ? 'bg-slate-50 border-slate-200 opacity-80' : 'bg-white border-sky-200') + ' space-y-3"><div class="flex flex-wrap items-center justify-between gap-2"><div><span class="font-black text-base">' + escapeHtml(r.name) + '</span><span class="ml-2 text-xs text-slate-500">• ' + escapeHtml(r.reason) + '</span></div><div class="flex items-center gap-2"><span class="font-mono text-xs font-bold px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200">Alta: ' + escapeHtml(r.deadline || '--') + '</span><button type="button" data-rem-toggle="' + escapeHtml(r.id) + '" class="px-3 py-1 rounded-xl text-xs font-bold cursor-pointer ' + (isAlta ? 'bg-slate-200 text-slate-700' : 'bg-emerald-600 text-white') + '">' + (isAlta ? 'Reabrir' : 'Dar Alta') + '</button><button type="button" data-rem-del="' + escapeHtml(r.id) + '" class="px-2.5 py-1 rounded-xl bg-rose-50 text-rose-700 text-xs font-bold cursor-pointer">✕</button></div></div><div class="grid grid-cols-1 md:grid-cols-2 gap-3"><div class="bg-slate-50 rounded-xl p-3 border"><label class="block text-[10px] font-black uppercase text-[#003366] mb-1">Médico</label><textarea data-rem-doc="' + escapeHtml(r.id) + '" rows="2" class="w-full bg-white border rounded-lg p-2 text-xs text-[#002244]">' + escapeHtml(r.doctorNote || '') + '</textarea></div><div class="bg-sky-50/60 rounded-xl p-3 border border-sky-200"><label class="block text-[10px] font-black uppercase text-[#0080C9] mb-1">Ergonomista</label><textarea data-rem-ergo="' + escapeHtml(r.id) + '" rows="2" class="w-full bg-white border rounded-lg p-2 text-xs text-[#002244]">' + escapeHtml(r.ergoNote || '') + '</textarea></div></div></div>';
+        }).join('') : '<div class="text-center py-8 text-sm text-slate-400 border-2 border-dashed border-slate-200 rounded-2xl">Nenhum remanejamento.</div>';
+      }
+
+      function renderErgoPortal() {
+        var st = $('ergo-filter-status').value, q = ($('ergo-search').value || '').toLowerCase().trim();
+        var list = relocations.filter(function (r) { return (st === 'ALL' || r.status === st) && (!q || (r.name + ' ' + r.reason).toLowerCase().indexOf(q) !== -1); });
+        $('ergo-portal-list').innerHTML = list.length ? list.map(function (r) {
+          var isAlta = r.status === 'ALTA';
+          return '<div class="p-4 rounded-2xl bg-white border border-slate-200 space-y-3">' +
+            '<div class="flex flex-wrap items-center justify-between gap-2">' +
+              '<div><span class="font-black text-base">' + escapeHtml(r.name) + '</span><span class="ml-2 text-xs text-slate-500">• ' + escapeHtml(r.reason) + '</span></div>' +
+              '<div class="flex flex-wrap items-center gap-2">' +
+                '<label class="inline-flex items-center gap-1.5 text-xs font-bold text-amber-900 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-lg">' +
+                  '<span>Alta:</span>' +
+                  '<input type="date" data-ergo-deadline="' + escapeHtml(r.id) + '" value="' + escapeHtml(r.deadline || '') + '" class="bg-transparent font-mono text-xs font-bold focus:outline-none" />' +
+                '</label>' +
+                '<button type="button" data-ergo-toggle="' + escapeHtml(r.id) + '" class="px-3 py-1 rounded-xl text-xs font-bold cursor-pointer ' + (isAlta ? 'bg-slate-200 text-slate-700' : 'bg-emerald-600 text-white') + '">' + (isAlta ? 'Reabrir' : 'Dar Alta') + '</button>' +
+                '<button type="button" data-ergo-del="' + escapeHtml(r.id) + '" class="px-2.5 py-1 rounded-xl bg-rose-50 text-rose-700 text-xs font-bold cursor-pointer">✕</button>' +
+              '</div>' +
+            '</div>' +
+            '<div class="grid grid-cols-1 md:grid-cols-2 gap-3">' +
+              '<div class="bg-slate-50 rounded-xl p-3 border"><label class="block text-[10px] font-black uppercase text-[#003366] mb-1">Observação do Médico</label><textarea data-ergo-doc-note="' + escapeHtml(r.id) + '" rows="2" class="w-full bg-white border rounded-lg p-2 text-xs text-[#002244]">' + escapeHtml(r.doctorNote || '') + '</textarea></div>' +
+              '<div class="bg-sky-50/60 rounded-xl p-3 border border-sky-200"><label class="block text-[10px] font-black uppercase text-[#0080C9] mb-1">Observação da Ergonomista</label><textarea data-ergo-note="' + escapeHtml(r.id) + '" rows="2" class="w-full bg-white border rounded-lg p-2 text-xs text-[#002244]">' + escapeHtml(r.ergoNote || '') + '</textarea></div>' +
+            '</div>' +
+          '</div>';
+        }).join('') : '<div class="bg-white text-center py-10 text-sm text-slate-400 rounded-2xl border">Nenhum remanejamento.</div>';
+      }
+
+      /* NEXO CAUSAL — GERADOR DE PARECER */
+      function buildNexoParecer() {
+        var name = ($('nexo-name').value || '').trim() || 'Colaborador(a)';
+        var mat = ($('nexo-matricula').value || '').trim();
+        var cid = ($('nexo-cid').value || '').trim().toUpperCase() || 'não informado';
+        var previa = $('nq-previa').value;
+        var previaDesc = ($('nq-previa-desc').value || '').trim();
+        var degen = $('nq-degenerativa').value;
+        var degenDesc = ($('nq-degenerativa-desc').value || '').trim();
+        var etaria = $('nq-etaria').value;
+        var ergoOk = $('nq-ergo-ok').value;
+        var hist = $('nq-historico').value;
+        var histDesc = ($('nq-historico-desc').value || '').trim();
+        var obs = ($('nq-obs').value || '').trim();
+
+        var fatoresContra = [];
+        if (previa === 'sim') fatoresContra.push('antecedente clínico prévio à admissão' + (previaDesc ? ' (' + previaDesc.replace(/\.+$/, '') + ')' : ''));
+        if (degen === 'sim') fatoresContra.push('caráter degenerativo da patologia' + (degenDesc ? ' (' + degenDesc.replace(/\.+$/, '') + ')' : ''));
+        if (etaria === 'sim') fatoresContra.push('condição inerente à faixa etária');
+        if (hist === 'sim') fatoresContra.push('histórico laboral prévio desfavorável' + (histDesc ? ' (' + histDesc.replace(/\.+$/, '') + ')' : ''));
+        if (ergoOk === 'sim') fatoresContra.push('avaliação ergonômica do posto atual sem necessidade de medidas corretivas');
+
+        var fatoresFavor = [];
+        if (ergoOk === 'nao') fatoresFavor.push('análise ergonômica apontando necessidade de adequações no posto');
+
+        var trechoLegal = '';
+        if (degen === 'sim' && etaria === 'sim') {
+          trechoLegal = 'Nos termos do art. 20, § 1º, alíneas "a" e "b", da Lei nº 8.213/1991, não são consideradas como doença do trabalho a doença degenerativa nem a inerente a grupo etário. ';
+        } else if (degen === 'sim') {
+          trechoLegal = 'Nos termos do art. 20, § 1º, alínea "a", da Lei nº 8.213/1991, não é considerada como doença do trabalho a doença degenerativa. ';
+        } else if (etaria === 'sim') {
+          trechoLegal = 'Nos termos do art. 20, § 1º, alínea "b", da Lei nº 8.213/1991, não é considerada como doença do trabalho a inerente a grupo etário. ';
+        }
+
+        var status = 'EM_INVESTIGACAO';
+        var statusLabel = 'Em investigação';
+        var badgeCls = 'text-[11px] font-black px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800';
+
+        var ident = name + (mat ? ' (matrícula ' + mat + ')' : '');
+        var texto = 'Investigação de nexo causal para ' + ident + ', CID-10 ' + cid + '. ';
+
+        if (fatoresContra.length > 0 && fatoresFavor.length === 0) {
+          texto += 'Na análise técnica, evidenciam-se ' + fatoresContra.join(', ') + '. ';
+          if (obs) texto += obs.replace(/\.+$/, '') + '. ';
+          texto += trechoLegal;
+          texto += 'Diante dos elementos clínicos, epidemiológicos e ergonômicos analisados, não se estabelece nexo causal ou concausal com as atividades laborais atuais na empresa.';
+          status = 'SEM_NEXO';
+          statusLabel = 'Sugestão: Sem nexo';
+          badgeCls = 'text-[11px] font-black px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800';
+        } else if (fatoresFavor.length > 0 && fatoresContra.length === 0) {
+          texto += 'Na análise técnica, constata-se ' + fatoresFavor.join(', ') + ', sem evidência de fatores extralaborais determinantes. ';
+          if (obs) texto += obs.replace(/\.+$/, '') + '. ';
+          texto += 'Considera-se possível nexo causal ou concausal com a atividade laboral, indicando-se acompanhamento ocupacional e adequação ergonômica.';
+          status = 'NEXO_CONCAUSA';
+          statusLabel = 'Sugestão: Nexo / Concausa';
+          badgeCls = 'text-[11px] font-black px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-800';
+        } else {
+          if (fatoresContra.length) texto += 'Fatores extralaborais/individuais presentes: ' + fatoresContra.join(', ') + '. ';
+          if (fatoresFavor.length) texto += 'Fatores ocupacionais a considerar: ' + fatoresFavor.join(', ') + '. ';
+          if (obs) texto += obs.replace(/\.+$/, '') + '. ';
+          texto += trechoLegal;
+          texto += 'Caso mantido em investigação para complementação de dados clínicos, documentais ou avaliação ergonômica antes da conclusão definitiva de nexo.';
+        }
+
+        $('nexo-parecer-out').value = texto;
+        var b = $('nexo-conclusao-badge');
+        if (b) { b.textContent = statusLabel; b.className = badgeCls; }
+        return { text: texto, status: status };
+      }
+
+      function renderNexo() {
+        var st = $('nexo-filter-status').value, q = ($('nexo-search').value || '').toLowerCase().trim();
+        var list = nexoCases.filter(function (c) {
+          return (st === 'ALL' || c.status === st) &&
+            (!q || ((c.name || '') + ' ' + (c.matricula || '') + ' ' + (c.cid || '')).toLowerCase().indexOf(q) !== -1);
+        });
+        $('nexo-list').innerHTML = list.length ? list.map(function (c) {
+          var parecerBlock = c.parecer ? '<div class="mt-2.5 p-3 rounded-xl bg-white border border-slate-200 text-xs leading-relaxed text-slate-700">' + escapeHtml(c.parecer) + '</div>' : '';
+          return '<div class="p-4 rounded-2xl bg-slate-50 border border-slate-200">' +
+            '<div class="flex flex-wrap items-center justify-between gap-2">' +
+              '<div class="flex flex-wrap items-center gap-2">' +
+                '<span class="font-mono text-xs font-black px-2.5 py-1 rounded-lg bg-indigo-100 text-indigo-900">' + escapeHtml(c.cid) + '</span>' +
+                '<span class="font-extrabold text-[#002244]">' + escapeHtml(c.name) + '</span>' +
+                (c.matricula ? '<span class="font-mono text-xs px-2 py-0.5 rounded bg-white border text-slate-600">Mat. ' + escapeHtml(c.matricula) + '</span>' : '') +
+                '<span class="text-xs text-slate-500">• ' + escapeHtml(formatDateBR(c.date)) + '</span>' +
+              '</div>' +
+              '<div class="flex items-center gap-2">' +
+                '<select data-nexo-status="' + escapeHtml(c.id) + '" class="px-2.5 py-1.5 rounded-xl bg-white border text-xs font-bold">' +
+                  '<option value="EM_INVESTIGACAO"' + (c.status === 'EM_INVESTIGACAO' ? ' selected' : '') + '>Em investigação</option>' +
+                  '<option value="SEM_NEXO"' + (c.status === 'SEM_NEXO' ? ' selected' : '') + '>Sem nexo</option>' +
+                  '<option value="NEXO_CONCAUSA"' + (c.status === 'NEXO_CONCAUSA' ? ' selected' : '') + '>Nexo / Concausa</option>' +
+                  '<option value="CONCLUIDO"' + (c.status === 'CONCLUIDO' ? ' selected' : '') + '>Concluído</option>' +
+                '</select>' +
+                (c.parecer ? '<button type="button" data-nexo-copy="' + escapeHtml(c.id) + '" class="px-2.5 py-1.5 rounded-xl bg-white border border-slate-300 text-xs font-bold text-[#003366] cursor-pointer">Copiar</button>' : '') +
+                '<button type="button" data-nexo-del="' + escapeHtml(c.id) + '" class="px-2.5 py-1.5 rounded-xl bg-rose-50 text-rose-700 text-xs font-bold cursor-pointer">✕</button>' +
+              '</div>' +
+            '</div>' +
+            parecerBlock +
+          '</div>';
+        }).join('') : '<div class="text-center py-8 text-sm text-slate-400 border-2 border-dashed border-slate-200 rounded-2xl">Nenhuma investigação de nexo salva.</div>';
+      }
+
+      /* GESTANTES FUNCTIONS */
+      function calcIGWeeks(dum, dpp) {
+        var today = new Date(); today.setHours(0, 0, 0, 0);
+        if (dum) {
+          var d = new Date(dum + 'T00:00:00');
+          var diff = (today - d) / (1000 * 60 * 60 * 24);
+          if (diff >= 0 && diff <= 310) return Math.floor(diff / 7);
+        }
+        if (dpp) {
+          var p = new Date(dpp + 'T00:00:00');
+          var totalDays = 280 - ((p - today) / (1000 * 60 * 60 * 24));
+          if (totalDays >= 0 && totalDays <= 310) return Math.floor(totalDays / 7);
+        }
+        return null;
+      }
+      function daysUntilDPP(dpp) {
+        if (!dpp) return null;
+        var today = new Date(); today.setHours(0, 0, 0, 0);
+        return Math.round((new Date(dpp + 'T00:00:00') - today) / (1000 * 60 * 60 * 24));
+      }
+      function switchGestTab(tab) {
+        document.querySelectorAll('.gest-subview').forEach(function (v) { v.classList.remove('active'); });
+        var target = $('gest-view-' + tab); if (target) target.classList.add('active');
+        document.querySelectorAll('#gest-subtabs .gest-tab-btn').forEach(function (b) {
+          var active = b.getAttribute('data-gest-tab') === tab;
+          b.className = 'gest-tab-btn px-4 py-2 rounded-xl text-xs sm:text-sm cursor-pointer ' + (active ? 'font-extrabold bg-[#003366] text-white' : 'font-bold bg-slate-100 text-slate-700');
+        });
+        renderGestantesAll();
+      }
+      function renderGestantesDashboard() {
+        var ativas = gestantes.filter(function (g) { return g.status === 'Ativa'; });
+        var afastadas = gestantes.filter(function (g) { return g.status === 'Afastada' || g.status === 'Licença Maternidade'; });
+        var dpp30 = ativas.filter(function (g) { var d = daysUntilDPP(g.dpp); return d !== null && d >= 0 && d <= 30; });
+        var tri3 = ativas.filter(function (g) { var w = calcIGWeeks(g.dum, g.dpp); return w !== null && w >= 28; });
+        if ($('kpi-ativas')) $('kpi-ativas').textContent = ativas.length;
+        if ($('kpi-afastadas')) $('kpi-afastadas').textContent = afastadas.length;
+        if ($('kpi-dpp30')) $('kpi-dpp30').textContent = dpp30.length;
+        if ($('kpi-tri3')) $('kpi-tri3').textContent = tri3.length;
+        var counts = {};
+        ativas.forEach(function (g) { var s = g.setor || 'Não informado'; counts[s] = (counts[s] || 0) + 1; });
+        var entries = Object.entries(counts).sort(function (a, b) { return b[1] - a[1]; });
+        var maxVal = entries.length ? Math.max.apply(null, entries.map(function (e) { return e[1]; })) : 1;
+        var chartEl = $('gest-chart-setores');
+        if (chartEl) chartEl.innerHTML = entries.length ? entries.map(function (e) {
+          return '<div><div class="flex justify-between text-sm font-semibold mb-1"><span>' + escapeHtml(e[0]) + '</span><span class="text-[#003366]">' + e[1] + ' gest.</span></div><div class="w-full bg-slate-200 rounded-full h-3.5 overflow-hidden"><div class="gest-bar-fill h-full rounded-full" style="width:' + ((e[1] / maxVal) * 100) + '%"></div></div></div>';
+        }).join('') : '<div class="text-center py-8 text-sm text-slate-400">Nenhuma gestante ativa cadastrada.</div>';
+        var alertEl = $('gest-alertas-lista');
+        if (alertEl) {
+          var alerts = [];
+          ativas.forEach(function (g) {
+            var d = daysUntilDPP(g.dpp);
+            if (d !== null && d < 0) alerts.push({ cls: 'crit', html: '<strong>' + escapeHtml(g.nome) + '</strong> (' + escapeHtml(g.setor) + ') — DPP ultrapassada (' + formatDateBR(g.dpp) + ').' });
+            else if (d !== null && d <= 30) alerts.push({ cls: '', html: '<strong>' + escapeHtml(g.nome) + '</strong> (' + escapeHtml(g.setor) + ') — DPP em <strong>' + d + ' dia(s)</strong> (' + formatDateBR(g.dpp) + ').' });
+          });
+          alertEl.innerHTML = alerts.length ? alerts.slice(0, 8).map(function (a) { return '<li class="alert-item ' + a.cls + ' rounded-lg px-3.5 py-2.5">' + a.html + '</li>'; }).join('') : '<li class="alert-item ok rounded-lg px-3.5 py-2.5">Nenhum alerta crítico de DPP para os próximos 30 dias.</li>';
+        }
+      }
+      function populateGestSectorFilter() {
+        var sel = $('gest-filter-setor'); if (!sel) return;
+        var current = sel.value;
+        var setores = Array.from(new Set(gestantes.map(function (g) { return g.setor; }).filter(Boolean))).sort();
+        sel.innerHTML = '<option value="">Todos os setores de remanejamento</option>' + setores.map(function (s) { return '<option value="' + escapeHtml(s) + '">' + escapeHtml(s) + '</option>'; }).join('');
+        sel.value = current;
+      }
+      function renderGestantesTable() {
+        var tbody = $('tbody-gestantes'); if (!tbody) return;
+        var q = ($('gest-filter-search').value || '').toLowerCase(), setor = $('gest-filter-setor').value, status = $('gest-filter-status').value;
+        var filtered = gestantes.filter(function (g) {
+          if (setor && g.setor !== setor) return false;
+          if (status && g.status !== status) return false;
+          if (q && (((g.matricula || '') + ' ' + (g.nome || '') + ' ' + (g.origem || '') + ' ' + (g.setor || '') + ' ' + (g.obs || '')).toLowerCase().indexOf(q) === -1)) return false;
+          return true;
+        });
+        if (!filtered.length) { tbody.innerHTML = '<tr><td colspan="9" class="text-center py-8 text-slate-400">Nenhum registro encontrado.</td></tr>'; return; }
+        tbody.innerHTML = filtered.map(function (g) {
+          var ig = calcIGWeeks(g.dum, g.dpp);
+          var badgeCls = g.status === 'Ativa' ? 'badge-ativa' : (g.status === 'Afastada' ? 'badge-afastada' : 'badge-licenca');
+          return '<tr class="hover:bg-sky-50/40"><td class="px-3 py-2.5 font-mono text-xs text-slate-600">' + escapeHtml(g.matricula || '-') + '</td><td class="px-3 py-2.5 font-bold text-[#002244]">' + escapeHtml(g.nome) + '</td><td class="px-3 py-2.5 text-slate-600">' + escapeHtml(g.origem || '-') + '</td><td class="px-3 py-2.5 font-semibold text-[#003366]">' + escapeHtml(g.setor || '-') + '</td><td class="px-3 py-2.5 font-mono text-xs">' + formatDateBR(g.dpp) + '</td><td class="px-3 py-2.5 text-xs font-bold">' + (ig !== null ? ig + ' sem' : '-') + '</td><td class="px-3 py-2.5"><span class="inline-block px-2.5 py-0.5 rounded-full text-xs font-bold ' + badgeCls + '">' + escapeHtml(g.status) + '</span></td><td class="px-3 py-2.5 text-xs text-slate-500 max-w-[200px] truncate">' + escapeHtml(g.obs || '-') + '</td><td class="px-3 py-2.5 text-right whitespace-nowrap"><button type="button" data-gest-edit="' + escapeHtml(g.id) + '" class="px-2 py-1 rounded-lg border border-slate-300 text-xs hover:bg-slate-100 mr-1 cursor-pointer">Editar</button><button type="button" data-gest-del="' + escapeHtml(g.id) + '" class="px-2 py-1 rounded-lg bg-rose-600 text-white text-xs hover:bg-rose-700 cursor-pointer">✕</button></td></tr>';
+        }).join('');
+      }
+      function renderGestantesAll() { if ($('gest-channel-label')) $('gest-channel-label').textContent = channelCode; renderGestantesDashboard(); populateGestSectorFilter(); renderGestantesTable(); }
+      function openGestModal() { $('gestante-form').reset(); $('gf-id').value = ''; $('gest-modal-title').textContent = 'Nova Gestante'; $('gest-modal').classList.remove('hidden'); }
+      function closeGestModal() { $('gest-modal').classList.add('hidden'); }
+      function editGestante(id) {
+        var g = gestantes.find(function (x) { return x.id === id; }); if (!g) return;
+        $('gf-id').value = g.id; $('gf-matricula').value = g.matricula || ''; $('gf-nome').value = g.nome || ''; $('gf-origem').value = g.origem || ''; $('gf-setor').value = g.setor || 'Outro'; $('gf-dum').value = g.dum || ''; $('gf-dpp').value = g.dpp || ''; $('gf-status').value = g.status || 'Ativa'; $('gf-aso').value = g.aso || ''; $('gf-obs').value = g.obs || '';
+        $('gest-modal-title').textContent = 'Editar Gestante'; $('gest-modal').classList.remove('hidden');
+      }
+      function exportGestCSV() {
+        var lines = [['Matrícula', 'Nome', 'Setor Origem', 'Setor Remanejamento', 'DUM', 'DPP', 'IG (sem)', 'Status', 'Último ASO', 'Observações'].join(';')];
+        gestantes.forEach(function (g) { var ig = calcIGWeeks(g.dum, g.dpp); lines.push([g.matricula || '', g.nome || '', g.origem || '', g.setor || '', formatDateBR(g.dum), formatDateBR(g.dpp), ig !== null ? ig : '', g.status || '', formatDateBR(g.aso), (g.obs || '').replace(/;/g, ',')].map(function (v) { return '"' + String(v).replace(/"/g, '""') + '"'; }).join(';')); });
+        var blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+        var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'Gestantes_Seberi_' + todayISO() + '.csv'; a.click();
+      }
+      function exportGestExcel() {
+        if (typeof XLSX === 'undefined') { exportGestCSV(); return; }
+        var rows = gestantes.map(function (g) { var ig = calcIGWeeks(g.dum, g.dpp); return { 'Matrícula': g.matricula || '', 'Nome': g.nome || '', 'Setor Origem': g.origem || '', 'Setor Remanejamento': g.setor || '', 'DUM': formatDateBR(g.dum), 'DPP': formatDateBR(g.dpp), 'Idade Gestacional (sem)': ig !== null ? ig : '', 'Status': g.status || '', 'Último ASO': formatDateBR(g.aso), 'Observações / Restrições': g.obs || '' }; });
+        var counts = {}; gestantes.filter(function (g) { return g.status === 'Ativa'; }).forEach(function (g) { var s = g.setor || 'Não informado'; counts[s] = (counts[s] || 0) + 1; });
+        var resumoRows = Object.entries(counts).sort(function (a, b) { return b[1] - a[1]; }).map(function (e) { return { 'Setor de Remanejamento': e[0], 'Gestantes Ativas': e[1] }; });
+        resumoRows.push({ 'Setor de Remanejamento': 'TOTAL ATIVAS', 'Gestantes Ativas': resumoRows.reduce(function (acc, r) { return acc + r['Gestantes Ativas']; }, 0) });
+        var wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Gestantes');
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(resumoRows), 'Resumo por Setor');
+        XLSX.writeFile(wb, 'Gestantes_Seberi_' + todayISO() + '.xlsx');
+      }
+
+      function renderAll() {
+        renderControlCurrent(); renderQueue(); renderNursing(); renderTVWaiting();
+        renderRHControl(); renderRHPortal(); renderRelocations(); renderErgoPortal(); renderNexo();
+        renderGestantesAll(); renderReleasedBanner();
+      }
+
+      function callPatient(name, patientId, scheduledTime) {
+        var clean = String(name || '').trim(); if (!clean) return;
+        var timeStr = formatTime(), callId = Date.now() + '-' + Math.random().toString(36).slice(2, 6);
+        roomName = ($('room-name-input').value || 'CONSULTÓRIO MÉDICO').trim().toUpperCase();
+        storageSet('jbs_room', roomName);
+        if (patientId) { queue = queue.map(function (p) { return p.id === patientId ? Object.assign({}, p, { status: 'Chamado', lastCallTime: timeStr }) : p; }); saveQueue(); renderQueue(); renderNursing(); }
+        var hist = [{ name: clean, time: timeStr, room: roomName }].concat((currentCall.history || []).filter(function (h) { return h.name !== clean; })).slice(0, 3);
+        currentCall = { name: clean, time: scheduledTime || '', room: roomName, timestamp: timeStr, callId: callId, history: hist };
+        saveCall(); playChime(); renderControlCurrent(); renderTV(true);
+      }
+
+      function switchView(v) {
+        ['view-home', 'view-control', 'view-nursing', 'view-ergo', 'view-rh', 'view-gestantes', 'view-tv'].forEach(function (id) { $(id).classList.add('hidden'); });
+        $('view-' + v).classList.remove('hidden');
+        if (v === 'control') { $('control-channel-label').textContent = channelCode; renderAll(); }
+        if (v === 'nursing') { $('nursing-channel-label').textContent = channelCode; renderNursing(); }
+        if (v === 'ergo') { $('ergo-channel-label').textContent = channelCode; renderErgoPortal(); }
+        if (v === 'rh') { $('rh-channel-label').textContent = channelCode; renderRHPortal(); }
+        if (v === 'gestantes') { $('gest-channel-label').textContent = channelCode; renderGestantesAll(); }
+        if (v === 'tv') { $('tv-channel-badge').textContent = 'CANAL: ' + channelCode; renderTV(false); }
+      }
+
+      function applyChannel() {
+        channelCode = (($('channel-input').value || 'AMBULATORIO01').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '')) || 'AMBULATORIO01';
+        $('channel-input').value = channelCode;
+        storageSet('jbs_channel', channelCode);
+        loadLocal(); setupChannel();
+      }
+
+      $('channel-input').value = channelCode;
+      $('rh-date-input').value = todayISO();
+      $('nexo-date').value = todayISO();
+      $('ergo-add-deadline').value = todayISO();
+      $('notify-sound-text').textContent = notifySoundEnabled ? 'Alerta Liberação: ON' : 'Alerta Liberação: OFF';
+      applyLogo(customLogoDataUrl);
+      setSyncBadge('local');
+      loadLocal(); setupChannel();
+
+      /* PIN EVENTS */
+      on('pin-cancel-btn', 'click', function () {
+        pendingDoctorAction = null;
+        $('pin-modal').classList.add('hidden');
+      });
+      on('pin-form', 'submit', function (e) {
+        e.preventDefault();
+        if (($('pin-input').value || '').trim() === DOCTOR_ACCESS_PIN) {
+          doctorUnlockedThisTab = true;
+          $('pin-modal').classList.add('hidden');
+          var fn = pendingDoctorAction;
+          pendingDoctorAction = null;
+          if (fn) fn();
+        } else {
+          $('pin-error').classList.remove('hidden');
+          $('pin-input').select();
+        }
+      });
+      on('btn-lock-doctor', 'click', function () {
+        doctorUnlockedThisTab = false;
+        switchView('home');
+        showToast('Acesso médico bloqueado.', 'info');
+      });
+
+      on('btn-seed-demo', 'click', function () {
+        applyChannel();
+        queue = [
+          { id: '1', time: '08:00', name: 'Carlos Eduardo Souza', status: 'Aguardando', released: true },
+          { id: '2', time: '08:20', name: 'Fernanda Lima', status: 'Aguardando', released: false },
+          { id: '3', time: '08:40', name: 'Rafael Machado', status: 'Chamado', released: true }
+        ];
+        rhAdmissions = [{ id: 'r1', date: todayISO(), name: 'Mariana Costa', status: 'APTO' }];
+        relocations = [{ id: 'rem1', name: 'Paulo Henrique', reason: 'Sobrecarga em ombro direito', deadline: todayISO(), doctorNote: 'Evitar elevação acima de 90°.', ergoNote: 'Ajustada altura da bancada.', status: 'ATIVO' }];
+        nexoCases = [{ id: 'n1', name: 'Luciana Alves', matricula: '10452', cid: 'M75.1', date: todayISO(), status: 'EM_INVESTIGACAO', parecer: 'Investigação de nexo causal para Luciana Alves (matrícula 10452), CID-10 M75.1. Caso em análise técnica.' }];
+        gestantes = makeGestanteSeed();
+        saveQueue(); saveRH(); saveRem(); saveNexo(); saveGestantes(); renderAll();
+        showToast('Dados de teste carregados no canal ' + channelCode, 'success');
+      });
+
+      on('btn-enter-control', 'click', function () {
+        applyChannel();
+        requestDoctorAccess(function () { unlockAudio(); switchView('control'); });
+      });
+      on('btn-enter-nursing', 'click', function () { applyChannel(); switchView('nursing'); });
+      on('btn-enter-ergo', 'click', function () { applyChannel(); switchView('ergo'); });
+      on('btn-enter-rh', 'click', function () { applyChannel(); switchView('rh'); });
+      on('btn-enter-gestantes', 'click', function () { applyChannel(); switchView('gestantes'); });
+      on('btn-enter-tv', 'click', function () { applyChannel(); switchView('tv'); $('tv-audio-overlay').classList.remove('hidden'); });
+
+      on('btn-unlock-tv', 'click', function () { tvAudioUnlocked = true; unlockAudio(); playChime(); $('tv-audio-overlay').classList.add('hidden'); });
+      ['btn-control-back', 'btn-nursing-back', 'btn-ergo-back', 'btn-rh-back', 'btn-gest-back', 'btn-tv-back'].forEach(function (id) {
+        on(id, 'click', function () { switchView('home'); });
+      });
+      on('btn-tv-fullscreen', 'click', function () {
+        if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(function () {});
+        else document.exitFullscreen().catch(function () {});
+      });
+      on('btn-open-tv-tab', 'click', function () {
+        try { var u = new URL(window.location.href); u.searchParams.set('modo', 'tv'); u.searchParams.set('canal', channelCode); window.open(u.toString(), '_blank'); } catch (e) {}
+      });
+
+      on('control-module-tabs', 'click', function (e) {
+        var btn = e.target.closest('button[data-module]'); if (!btn) return;
+        var mod = btn.getAttribute('data-module');
+        ['chamada', 'rh', 'remanejamentos', 'nexo'].forEach(function (m) { $('module-' + m).classList.toggle('hidden', m !== mod); });
+        document.querySelectorAll('#control-module-tabs .mod-tab').forEach(function (b) {
+          var active = b.getAttribute('data-module') === mod;
+          b.className = 'mod-tab px-4 py-2 rounded-xl text-xs sm:text-sm cursor-pointer ' + (active ? 'font-extrabold bg-[#003366] text-white' : 'font-bold bg-slate-100 text-slate-700');
+        });
+      });
+
+      /* GESTANTES EVENTS */
+      on('gest-subtabs', 'click', function (e) { var b = e.target.closest('button[data-gest-tab]'); if (b) switchGestTab(b.getAttribute('data-gest-tab')); });
+      on('btn-gest-go-lista', 'click', function () { switchGestTab('lista'); });
+      on('btn-gest-new', 'click', openGestModal); on('btn-gest-add-lista', 'click', openGestModal);
+      on('gest-modal-close-x', 'click', closeGestModal); on('gest-modal-cancel', 'click', closeGestModal);
+      on('gf-dum', 'change', function (e) { if (!e.target.value) return; var d = new Date(e.target.value + 'T00:00:00'); d.setDate(d.getDate() + 280); $('gf-dpp').value = d.toISOString().slice(0, 10); });
+      on('gestante-form', 'submit', function (e) {
+        e.preventDefault();
+        var id = $('gf-id').value;
+        var obj = { id: id || ('g-' + Date.now()), matricula: $('gf-matricula').value.trim(), nome: $('gf-nome').value.trim(), origem: $('gf-origem').value.trim(), setor: $('gf-setor').value, dum: $('gf-dum').value, dpp: $('gf-dpp').value, status: $('gf-status').value, aso: $('gf-aso').value, obs: $('gf-obs').value.trim() };
+        if (id) { var i = gestantes.findIndex(function (x) { return x.id === id; }); if (i >= 0) gestantes[i] = obj; } else gestantes.unshift(obj);
+        saveGestantes(); closeGestModal(); renderGestantesAll(); showToast('Registro salvo!', 'success');
+      });
+      on('gest-filter-search', 'input', renderGestantesTable); on('gest-filter-setor', 'change', renderGestantesTable); on('gest-filter-status', 'change', renderGestantesTable);
+      on('tbody-gestantes', 'click', function (e) {
+        var editBtn = e.target.closest('button[data-gest-edit]'); if (editBtn) { editGestante(editBtn.getAttribute('data-gest-edit')); return; }
+        var delBtn = e.target.closest('button[data-gest-del]');
+        if (delBtn) showConfirm('Remover Registro', 'Deseja realmente remover esta gestante?', function () { gestantes = gestantes.filter(function (x) { return x.id !== delBtn.getAttribute('data-gest-del'); }); saveGestantes(); renderGestantesAll(); });
+      });
+      ['btn-gest-export-top', 'btn-gest-export-lista', 'btn-gest-export-tab'].forEach(function (id) { on(id, 'click', exportGestExcel); });
+      on('gest-import-file', 'change', function (e) {
+        var file = e.target.files && e.target.files[0]; if (!file || typeof XLSX === 'undefined') return;
+        var reader = new FileReader();
+        reader.onload = function (ev) {
+          var wb = XLSX.read(new Uint8Array(ev.target.result), { type: 'array' });
+          XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]).forEach(function (r) {
+            var nome = r['Nome'] || r['nome'] || r['Colaboradora']; if (!nome) return;
+            gestantes.push({ id: 'imp-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6), matricula: String(r['Matrícula'] || r['matricula'] || ''), nome: String(nome), origem: String(r['Setor Origem'] || ''), setor: String(r['Setor Remanejamento'] || 'Outro'), dum: String(r['DUM'] || '').slice(0, 10), dpp: String(r['DPP'] || '').slice(0, 10), status: String(r['Status'] || 'Ativa'), aso: String(r['Último ASO'] || '').slice(0, 10), obs: String(r['Observações / Restrições'] || '') });
+          });
+          saveGestantes(); renderGestantesAll(); showToast('Planilha importada!', 'success');
+        };
+        reader.readAsArrayBuffer(file); e.target.value = '';
+      });
+      on('btn-gest-export-json', 'click', function () { var blob = new Blob([JSON.stringify(gestantes, null, 2)], { type: 'application/json' }); var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'backup_gestantes_' + todayISO() + '.json'; a.click(); });
+      on('gest-import-json-file', 'change', function (e) {
+        var file = e.target.files && e.target.files[0]; if (!file) return;
+        var reader = new FileReader();
+        reader.onload = function (ev) { var parsed = JSON.parse(ev.target.result); if (Array.isArray(parsed)) { gestantes = parsed; saveGestantes(); renderGestantesAll(); showToast('Backup restaurado!', 'success'); } };
+        reader.readAsText(file); e.target.value = '';
+      });
+      on('btn-gest-reset-demo', 'click', function () { showConfirm('Restaurar Dados de Exemplo', 'Substituir pelos 33 registros de exemplo?', function () { gestantes = makeGestanteSeed(); saveGestantes(); renderGestantesAll(); }); });
+
+      on('btn-toggle-admissional', 'click', function () { if (!currentCall.name) { showToast('Chame um colaborador na TV primeiro.', 'warning'); return; } admissionalOpen = !admissionalOpen; syncAdmissionalUI(); });
+      document.querySelectorAll('input[name="admissional-status"]').forEach(function (radio) {
+        radio.addEventListener('change', function () {
+          if (!currentCall.name) return;
+          var status = radio.value, d = todayISO();
+          var idx = rhAdmissions.findIndex(function (r) { return r.date === d && r.name.toLowerCase() === currentCall.name.toLowerCase(); });
+          if (idx >= 0) rhAdmissions[idx].status = status; else rhAdmissions.unshift({ id: Date.now() + '-' + Math.random().toString(36).slice(2, 6), date: d, name: currentCall.name, status: status });
+          saveRH(); renderRHControl(); renderRHPortal(); syncAdmissionalUI();
+        });
+      });
+
+      on('room-name-input', 'input', function (e) { roomName = (e.target.value || 'CONSULTÓRIO MÉDICO').trim().toUpperCase(); storageSet('jbs_room', roomName); renderControlCurrent(); });
+      on('logo-upload-input', 'change', function (e) { var f = e.target.files && e.target.files[0]; if (!f) return; var r = new FileReader(); r.onload = function (ev) { customLogoDataUrl = String(ev.target.result || ''); storageSet('jbs_logo', customLogoDataUrl); applyLogo(customLogoDataUrl); }; r.readAsDataURL(f); e.target.value = ''; });
+      on('btn-toggle-notify-sound', 'click', function () { notifySoundEnabled = !notifySoundEnabled; storageSet('jbs_notify', notifySoundEnabled); $('notify-sound-text').textContent = notifySoundEnabled ? 'Alerta Liberação: ON' : 'Alerta Liberação: OFF'; });
+
+      on('btn-call-next', 'click', function () { var next = sortByTime(queue.filter(function (p) { return p.status !== 'Chamado' && p.released; }))[0] || sortByTime(queue.filter(function (p) { return p.status !== 'Chamado' && !p.released; }))[0]; if (!next) { showToast('Fila vazia.', 'warning'); return; } callPatient(next.name, next.id, next.time); });
+      on('btn-banner-call-next', 'click', function () { var next = sortByTime(queue.filter(function (p) { return p.status !== 'Chamado' && p.released; }))[0]; if (!next) { renderReleasedBanner(); return; } callPatient(next.name, next.id, next.time); });
+      on('btn-recall', 'click', function () { if (currentCall.name) callPatient(currentCall.name, null, currentCall.time); });
+      on('btn-clear-tv', 'click', function () { currentCall = { name: '', time: '', room: roomName, timestamp: null, callId: null, history: currentCall.history || [] }; saveCall(); renderControlCurrent(); renderTV(false); });
+
+      on('form-manual-add', 'submit', function (e) { e.preventDefault(); var n = $('manual-name').value.trim(), t = $('manual-time').value.trim(); if (!n) return; queue.push({ id: String(Date.now()) + Math.random().toString(36).slice(2, 5), time: t, name: n, status: 'Aguardando', released: false }); $('manual-name').value = ''; $('manual-time').value = ''; saveQueue(); renderQueue(); renderNursing(); });
+      on('btn-parse-paste', 'click', function () { var lines = ($('paste-area').value || '').split(/\r?\n/).map(function (l, i) { var t = l.trim(); if (!t) return null; var m = t.match(/^(\d{1,2}[:hH]\d{2})\s*[-–]?\s*(.+)$/); return { id: Date.now() + '-' + i, time: m ? m[1].replace(/[hH]/, ':') : '', name: m ? m[2].trim() : t, status: 'Aguardando', released: false }; }).filter(Boolean); if (!lines.length) return; queue = queue.concat(lines); $('paste-area').value = ''; saveQueue(); renderQueue(); renderNursing(); });
+
+      on('file-import', 'change', function (e) {
+        var f = e.target.files && e.target.files[0]; if (!f || typeof XLSX === 'undefined') return;
+        var r = new FileReader();
+        r.onload = function (ev) {
+          var wb = XLSX.read(new Uint8Array(ev.target.result), { type: 'array' });
+          if (wb.SheetNames.length > 1) { currentWorkbook = wb; $('sheet-modal-filename').textContent = f.name; $('sheet-list').innerHTML = wb.SheetNames.map(function (n) { return '<button type="button" data-sheet="' + escapeHtml(n) + '" class="w-full text-left px-4 py-2.5 rounded-xl bg-white border text-sm font-bold cursor-pointer">' + escapeHtml(n) + '</button>'; }).join(''); $('sheet-modal').classList.remove('hidden'); }
+          else { XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' }).slice(1).forEach(function (row, i) { if (row[1]) queue.push({ id: Date.now() + '-' + i, time: String(row[0] || ''), name: String(row[1]).trim(), status: 'Aguardando', released: false }); }); saveQueue(); renderQueue(); renderNursing(); }
+        };
+        r.readAsArrayBuffer(f); e.target.value = '';
+      });
+      on('sheet-modal-close', 'click', function () { $('sheet-modal').classList.add('hidden'); }); on('sheet-cancel-btn', 'click', function () { $('sheet-modal').classList.add('hidden'); });
+      on('sheet-search-input', 'input', function (e) { if (!currentWorkbook) return; var q = (e.target.value || '').toLowerCase().trim(); $('sheet-list').innerHTML = currentWorkbook.SheetNames.filter(function (n) { return n.toLowerCase().indexOf(q) !== -1; }).map(function (n) { return '<button type="button" data-sheet="' + escapeHtml(n) + '" class="w-full text-left px-4 py-2.5 rounded-xl bg-white border text-sm font-bold cursor-pointer">' + escapeHtml(n) + '</button>'; }).join(''); });
+      on('sheet-list', 'click', function (e) { var b = e.target.closest('button[data-sheet]'); if (!b || !currentWorkbook) return; XLSX.utils.sheet_to_json(currentWorkbook.Sheets[b.getAttribute('data-sheet')], { header: 1, defval: '' }).slice(1).forEach(function (row, i) { if (row[1]) queue.push({ id: Date.now() + '-' + i, time: String(row[0] || ''), name: String(row[1]).trim(), status: 'Aguardando', released: false }); }); $('sheet-modal').classList.add('hidden'); saveQueue(); renderQueue(); renderNursing(); });
+
+      on('search-queue', 'input', renderQueue); on('nursing-search', 'input', renderNursing);
+      on('queue-filters', 'click', function (e) { var b = e.target.closest('button[data-filter]'); if (!b) return; queueFilter = b.getAttribute('data-filter'); document.querySelectorAll('#queue-filters .filter-btn').forEach(function (x) { x.className = 'filter-btn px-3 py-1.5 rounded-full text-xs font-bold bg-slate-100 text-slate-600 cursor-pointer'; }); b.className = 'filter-btn px-3 py-1.5 rounded-full text-xs font-bold bg-[#003366] text-white cursor-pointer'; renderQueue(); });
+      on('queue-list', 'click', function (e) { var b = e.target.closest('button[data-action]'); if (!b) return; var act = b.getAttribute('data-action'), id = b.getAttribute('data-id'); if (act === 'call') { var p = queue.find(function (x) { return x.id === id; }); if (p) callPatient(p.name, p.id, p.time); } else if (act === 'toggle-release') { var became = false; queue = queue.map(function (x) { if (x.id === id) { became = !x.released; return Object.assign({}, x, { released: !x.released }); } return x; }); saveQueue(); renderQueue(); renderNursing(); renderTVWaiting(); if (became && notifySoundEnabled) playSoftBeep(); } else if (act === 'remove') { queue = queue.filter(function (x) { return x.id !== id; }); saveQueue(); renderQueue(); renderNursing(); renderTVWaiting(); } });
+      on('nursing-list', 'click', function (e) { var b = e.target.closest('button[data-action]'); if (!b) return; var id = b.getAttribute('data-id'), rel = b.getAttribute('data-action') === 'release'; queue = queue.map(function (x) { return x.id === id ? Object.assign({}, x, { released: rel }) : x; }); saveQueue(); renderQueue(); renderNursing(); renderTVWaiting(); });
+      on('btn-clear-queue', 'click', function () { if (!queue.length) return; showConfirm('Limpar fila', 'Remover todos os registros da fila?', function () { queue = []; saveQueue(); renderQueue(); renderNursing(); renderTVWaiting(); }); });
+
+      on('form-rh-add', 'submit', function (e) { e.preventDefault(); rhAdmissions.unshift({ id: String(Date.now()), date: $('rh-date-input').value || todayISO(), name: $('rh-name-input').value.trim(), status: $('rh-status-input').value }); $('rh-name-input').value = ''; saveRH(); renderRHControl(); renderRHPortal(); syncAdmissionalUI(); });
+      on('rh-control-list', 'click', function (e) { var t = e.target.closest('button[data-rh-toggle]'), d = e.target.closest('button[data-rh-del]'); if (t) { var id = t.getAttribute('data-rh-toggle'); rhAdmissions = rhAdmissions.map(function (r) { return r.id === id ? Object.assign({}, r, { status: r.status === 'APTO' ? 'INAPTO' : 'APTO' }) : r; }); saveRH(); renderRHControl(); renderRHPortal(); syncAdmissionalUI(); } if (d) { var id2 = d.getAttribute('data-rh-del'); rhAdmissions = rhAdmissions.filter(function (r) { return r.id !== id2; }); saveRH(); renderRHControl(); renderRHPortal(); syncAdmissionalUI(); } });
+      ['rh-filter-date', 'rh-filter-status', 'rh-search'].forEach(function (id) { on(id, 'input', renderRHControl); });
+      on('btn-rh-clear-date', 'click', function () { $('rh-filter-date').value = ''; renderRHControl(); });
+      on('btn-export-rh-csv', 'click', function () { exportRHCSV(filterRH($('rh-filter-date').value, $('rh-filter-status').value, $('rh-search').value)); });
+      ['rh-portal-date', 'rh-portal-status', 'rh-portal-search'].forEach(function (id) { on(id, 'input', renderRHPortal); });
+      on('btn-rh-portal-clear-date', 'click', function () { $('rh-portal-date').value = ''; renderRHPortal(); });
+      on('btn-rh-portal-export', 'click', function () { exportRHCSV(filterRH($('rh-portal-date').value, $('rh-portal-status').value, $('rh-portal-search').value)); });
+
+      on('form-remanej-add', 'submit', function (e) { e.preventDefault(); relocations.unshift({ id: String(Date.now()), name: $('rem-name').value.trim(), reason: $('rem-reason').value.trim(), deadline: $('rem-deadline').value, doctorNote: $('rem-doc-note').value.trim(), ergoNote: $('rem-ergo-note').value.trim(), status: 'ATIVO' }); $('rem-name').value = ''; $('rem-reason').value = ''; $('rem-doc-note').value = ''; $('rem-ergo-note').value = ''; saveRem(); renderRelocations(); renderErgoPortal(); });
+      on('remanej-list', 'click', function (e) { var t = e.target.closest('button[data-rem-toggle]'), d = e.target.closest('button[data-rem-del]'); if (t) { var id = t.getAttribute('data-rem-toggle'); relocations = relocations.map(function (r) { return r.id === id ? Object.assign({}, r, { status: r.status === 'ALTA' ? 'ATIVO' : 'ALTA' }) : r; }); saveRem(); renderRelocations(); renderErgoPortal(); } if (d) { var id2 = d.getAttribute('data-rem-del'); relocations = relocations.filter(function (r) { return r.id !== id2; }); saveRem(); renderRelocations(); renderErgoPortal(); } });
+      on('remanej-list', 'change', function (e) { var docId = e.target.getAttribute('data-rem-doc'), ergoId = e.target.getAttribute('data-rem-ergo'); if (docId) { relocations = relocations.map(function (r) { return r.id === docId ? Object.assign({}, r, { doctorNote: e.target.value }) : r; }); saveRem(); renderErgoPortal(); } if (ergoId) { relocations = relocations.map(function (r) { return r.id === ergoId ? Object.assign({}, r, { ergoNote: e.target.value }) : r; }); saveRem(); renderErgoPortal(); } });
+      ['rem-filter-status', 'rem-search'].forEach(function (id) { on(id, 'input', renderRelocations); });
+
+      on('form-ergo-add', 'submit', function (e) { e.preventDefault(); relocations.unshift({ id: String(Date.now()), name: $('ergo-add-name').value.trim(), reason: $('ergo-add-reason').value.trim(), deadline: $('ergo-add-deadline').value, doctorNote: $('ergo-add-doc-note').value.trim(), ergoNote: $('ergo-add-ergo-note').value.trim(), status: 'ATIVO' }); $('ergo-add-name').value = ''; $('ergo-add-reason').value = ''; $('ergo-add-doc-note').value = ''; $('ergo-add-ergo-note').value = ''; saveRem(); renderRelocations(); renderErgoPortal(); showToast('Remanejado incluído.', 'success'); });
+      on('ergo-portal-list', 'click', function (e) { var t = e.target.closest('button[data-ergo-toggle]'); if (t) { var id = t.getAttribute('data-ergo-toggle'); relocations = relocations.map(function (r) { return r.id === id ? Object.assign({}, r, { status: r.status === 'ALTA' ? 'ATIVO' : 'ALTA' }) : r; }); saveRem(); renderRelocations(); renderErgoPortal(); return; } var d = e.target.closest('button[data-ergo-del]'); if (d) { var idDel = d.getAttribute('data-ergo-del'); relocations = relocations.filter(function (r) { return r.id !== idDel; }); saveRem(); renderRelocations(); renderErgoPortal(); } });
+      on('ergo-portal-list', 'change', function (e) { var idErgo = e.target.getAttribute('data-ergo-note'), idDeadline = e.target.getAttribute('data-ergo-deadline'), idDocNote = e.target.getAttribute('data-ergo-doc-note'); if (idErgo) { relocations = relocations.map(function (r) { return r.id === idErgo ? Object.assign({}, r, { ergoNote: e.target.value }) : r; }); saveRem(); renderRelocations(); } else if (idDeadline) { relocations = relocations.map(function (r) { return r.id === idDeadline ? Object.assign({}, r, { deadline: e.target.value }) : r; }); saveRem(); renderRelocations(); } else if (idDocNote) { relocations = relocations.map(function (r) { return r.id === idDocNote ? Object.assign({}, r, { doctorNote: e.target.value }) : r; }); saveRem(); renderRelocations(); } });
+      ['ergo-filter-status', 'ergo-search'].forEach(function (id) { on(id, 'input', renderErgoPortal); });
+
+      /* NEXO EVENTS */
+      on('btn-nexo-gerar', 'click', function () { buildNexoParecer(); showToast('Parecer gerado!', 'success'); });
+      on('btn-nexo-copiar', 'click', function () { var txt = ($('nexo-parecer-out').value || '').trim() || buildNexoParecer().text; if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(function () { showToast('Parecer copiado!', 'success'); }); });
+      on('btn-nexo-reset', 'click', function () { $('form-nexo-add').reset(); $('nexo-date').value = todayISO(); $('nexo-parecer-out').value = ''; });
+      on('form-nexo-add', 'submit', function (e) {
+        e.preventDefault();
+        var gen = $('nexo-parecer-out').value.trim() ? { text: $('nexo-parecer-out').value.trim(), status: null } : buildNexoParecer();
+        nexoCases.unshift({ id: String(Date.now()), name: $('nexo-name').value.trim(), matricula: $('nexo-matricula').value.trim(), cid: $('nexo-cid').value.trim().toUpperCase(), date: $('nexo-date').value || todayISO(), status: gen.status || 'EM_INVESTIGACAO', parecer: gen.text });
+        saveNexo(); renderNexo(); showToast('Investigação salva!', 'success');
+      });
+      on('nexo-list', 'change', function (e) { var id = e.target.getAttribute('data-nexo-status'); if (!id) return; nexoCases = nexoCases.map(function (c) { return c.id === id ? Object.assign({}, c, { status: e.target.value }) : c; }); saveNexo(); });
+      on('nexo-list', 'click', function (e) { var cp = e.target.closest('button[data-nexo-copy]'); if (cp) { var found = nexoCases.find(function (c) { return c.id === cp.getAttribute('data-nexo-copy'); }); if (found && found.parecer && navigator.clipboard) navigator.clipboard.writeText(found.parecer).then(function () { showToast('Parecer copiado!', 'success'); }); return; } var d = e.target.closest('button[data-nexo-del]'); if (!d) return; nexoCases = nexoCases.filter(function (c) { return c.id !== d.getAttribute('data-nexo-del'); }); saveNexo(); renderNexo(); });
+      ['nexo-filter-status', 'nexo-search'].forEach(function (id) { on(id, 'input', renderNexo); });
+
+      try {
+        var params = new URLSearchParams(window.location.search);
+        if (params.get('canal')) { channelCode = params.get('canal').toUpperCase(); $('channel-input').value = channelCode; loadLocal(); setupChannel(); }
+        var modo = params.get('modo');
+        if (modo === 'tv') switchView('tv');
+        else if (modo === 'enfermagem') switchView('nursing');
+        else if (modo === 'ergonomia') switchView('ergo');
+        else if (modo === 'rh') switchView('rh');
+        else if (modo === 'gestantes') switchView('gestantes');
+      } catch (e) {}
+    });
+  </script>
+</body>
+</html>
